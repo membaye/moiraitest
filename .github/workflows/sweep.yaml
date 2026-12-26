@@ -7,13 +7,14 @@ run-name: sweep ${{ inputs.variants || 'default' }}
 # only one that makes the real submission.
 #
 # It runs by itself whenever the design or the flow settings change, with the
-# default set in flow/variant.py (the 16-thread layout that routes, with the
-# ways to make it faster, and 14 threads).
+# default set in flow/variant.py (attempts at a faster clock for the checked-in
+# layout, and the smaller builds beside it).
 # To stop that, delete the "push:" block below.
 # By hand: Actions -> sweep -> Run workflow, with names, "default" or "all".
 
 on:
   push:
+    branches: [layout]          # the working branch; main gets the layout that was chosen, not the experiments
     paths:
       - 'src/**'
       - 'flow/**'

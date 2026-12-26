@@ -1,9 +1,9 @@
 # Layout: what the flow has told us so far
 
-Nothing here is a result on silicon. The 12-thread build passed the whole
-flow, the Tiny Tapeout precheck and the gate-level tests on 26 December. A
-16-thread layout routed clean the same evening and missed 60 MHz at the
-typical corner by 0.12 ns. This page records what each layout run
+Nothing here is a result on silicon. The full 16-thread build passed the layout
+flow on 26 December (68.0 MHz at the typical corner) and is what is checked
+in; the precheck and the gate-level tests have passed on the 12-thread build
+and are being run on this one. This page records what each layout run
 measured, what was changed because of it, and how to run the next experiment.
 The newest runs are first.
 
@@ -21,25 +21,35 @@ sweep of seven ways to 14 and 16 threads.
 | `t16dpl` | 16 | padding only at legalisation | failed: 16 nets across a memory, stopped at 1,213 | 3.77 | |
 | `t16nopad` | 16 | no padding | failed: 16 nets across a memory, stopped at 1,329 | 3.66 | |
 | `t16lean` | 16 | padding only at legalisation, 90 % of Metal3 offered, hold repair aiming 0.05 ns above the check | **routed clean** in 14 passes, no overflow; the flow then failed its one timing check | 3.27 | 59.8 / 37.7 |
-| `t16m3` | 16 | 90 % of Metal3 offered | still running | | |
+| `t16m3` | 16 | 90 % of Metal3 offered | **passed the flow**: clean in 9 passes, no overflow, every timing check | 3.41 | 68.0 / 42.1 |
 
-- **Sixteen threads can be laid out.** `t16lean` ended with zero routing
-  violations and nothing planned across a memory. It missed 60 MHz at the
-  typical corner by 0.12 ns on one endpoint, which the flow counts as an
-  error, so there is no checked GDS of it yet. It has 434 hold cells where
-  the others have about 2,400, and 0.5 m less wire than `t16dpl`, which
-  differs from it only in the hold target and the Metal3 offer.
+- **Sixteen threads can be laid out, and `t16m3` is that layout.** It differs
+  from the 12-thread one in two numbers: 90 % of Metal3 offered to the global
+  router instead of 80 %, and a placement density of 68. Detailed routing:
+  30,185 -> 14,364 -> 13,240 -> 1,486 -> 163 -> 51 -> 17 -> 17 -> 0. No
+  overflow, nothing planned across a memory, 546,000 um2 of cells. Typical
+  corner +1.90 ns (68.0 MHz), slow corner 42.1 MHz, fast 105.9 MHz, hold met
+  at all three. It finished after the next sweep had been pushed, and is now
+  the checked-in configuration.
+- What the four failed 16-thread runs have in common is 80 % of Metal3: the
+  only horizontal layer is what 16 threads run out of, and holding a fifth of
+  it back left the global router with overflow, which it spends on nets across
+  a memory. Both runs with 90 % routed.
+- `t16lean` also ended with zero routing violations, but missed 60 MHz at the
+  typical corner by 0.12 ns on one endpoint (59.8 MHz). It spreads the cells
+  without their padding and adds it at legalisation; `t16m3` spreads them
+  padded, and is 8 MHz faster.
 - Asking the timing repair for spare time adds nothing on top of
   timing-driven placement at 12 threads (74.7 against 74.5 MHz).
 - The report called `t16lean` "Passed": the flow reports a failed timing
   check on the console only, not in its error log. `flow/report.py` now reads
   it from the numbers.
 
-The next sweep keeps the `t16lean` recipe and tries to find it a few percent
-of speed: the wire capacitance the repair steps assume raised to what
-extraction measures (`LAYERS_RC`, by 35 % and by 50 %), spare time asked of
-the repair, both, and synthesis for speed instead of area. Fourteen threads
-with the same recipe runs alongside.
+The sweep pushed before `t16m3` finished (commit `2518247`) tries the
+`t16lean` recipe with a truer wire capacitance for the repair steps, spare
+time, and synthesis for speed. Its first result is at 12 threads: 35 % more
+assumed capacitance gives 76.2 MHz against 74.5. The sweep after it applies
+the same ideas to the checked-in 16-thread layout.
 
 ## Runs 12 to 19, 26 December 18:14 UTC: the first clean layout
 
@@ -447,19 +457,18 @@ below, and by hand from Actions -> sweep -> Run workflow (names, `default` or
 the watchdog or runs out of time, and keeps the run's logs as an artifact named
 `sweep-<variant>`.
 
-The default set, from the night of 26 December. `t16lean` is 16 threads with
-padding only at legalisation, 90 % of Metal3 offered to the global router and
-hold repair aiming 0.05 ns above the check; the variants add to it:
+The default set, from 27 December. Each is the checked-in 16-thread layout
+with one thing changed:
 
 | variant | what it tries |
 |---|---|
-| `t16rc` | the wire capacitance the repair steps assume, raised by 35 % |
-| `t16rc5` | the same, raised by 50 % |
-| `t16fast` | 1.5 ns of spare time asked of the timing repair |
-| `t16rcfast` | 35 % more assumed capacitance and 0.5 ns of spare time |
-| `t16syn` | synthesis for speed (`DELAY 2`) instead of area |
-| `t14lean` | 14 threads with the `t16lean` settings |
-| `rc` | 12 threads as checked in, with 35 % more assumed capacitance |
+| `rc` | the wire capacitance the repair steps assume, raised by 35 % to what extraction measures |
+| `rc5` | the same, raised by 50 % |
+| `hold` | hold repair aiming 0.05 ns above the check instead of 0.1 |
+| `rchold` | `rc` and `hold` together |
+| `syn` | synthesis for speed (`DELAY 2`) instead of area |
+| `t14` | 14 threads |
+| `t12` | 12 threads, the layout checked in until 26 December |
 
 By hand only: `base`, `t16lean`, `fast`, the controls (`notd`, `nopad`,
 `stack`) and `fifo8`.

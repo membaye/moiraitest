@@ -12,6 +12,8 @@
 | 14-16 Jan | Write-up, waveforms, short video | Someone else can follow it cold |
 | 17 Jan | Submit, a day early | |
 
+Done on 26 December, ninth round: the full 16-thread build passed the layout flow (sweep variant `t16m3`: 68.0 MHz at the typical corner) and is now the checked-in configuration; what it needed was 90 % of Metal3 offered to the global router instead of 80 %. GitHub Pages is on and the viewer job passes. The compiler's CI job and the 18-test gate-level run passed.
+
 Done on 26 December, eighth round (while the layouts ran): the SystemVerilog compiler. `tools/mosv.py` compiles a testbench subset (delays, edge and level waits, fork with join, join_any plus disable fork, join_none, tasks, host calls) to Moirai; `tools/svcheck.py` runs source in Icarus and compiled code in the reference model and compares every pin in every cycle; `tools/svfuzz.py` does that for random programs (1,200: 758 identical, 0 mismatches). Four example programs in `sv/`, one of them also run on the RTL. Next for it: tasks and join_none in the random programs, more activity on the pins, more examples (I2C needs a pin that is both driven and read), and running every `sv/` program on the RTL.
 
 Done on 26 December, seventh round: the 12-thread build is clean. The layout flow, the precheck and the gate-level tests all pass in CI (the viewer job needs GitHub Pages switched on by the repository owner). The controls confirmed that both the new floorplan and the padding were needed. Timing-driven placement gives 74.5 MHz at the typical corner and is now the base. Sixteen threads did not route with padded cells (4.2 m of wire); the sweep now aims at that. Work happens on the `layout` branch, pushed and checked from the session directly.
@@ -28,9 +30,9 @@ Done on 22 December, second round: trace and data memory, replay, wide I/O, full
 
 ## Risks
 
-1. **Sixteen threads.** The 12-thread build passes everything at 74.5 MHz (typical corner). A 16-thread layout routes clean with the `t16lean` settings and reaches 59.8 MHz, 0.12 ns short. The sweep tries to give the timing repair a truer picture of the wires. If that is not enough, the choices are 14 threads, staying at 12, or shortening the execute stage in RTL (decode ahead of the instruction register), which would also help the slow corner. Twelve threads already carries every protocol in the test suite.
-2. **GitHub Pages.** The viewer job, and with it the `gds` workflow's green tick, needs Pages switched on for the repository (Settings, Pages, Source: GitHub Actions). Only the owner can do that.
-3. **Speed.** 60 MHz is met at the typical corner (the conditions on the bench) with 3.2 ns in hand at 12 threads, and missed at the slow corner (46.9 MHz). Flow settings gained 9 MHz; the rest would have to come from pipelining the execute stage in RTL, which changes the lockstep model. The demo board's clock is programmable, so a lower rate is always available. The write-up gives the measured numbers per corner.
+1. **The 16-thread layout has to pass the rest.** It passed the flow as a sweep variant; the precheck and the gate-level tests run on it only now that it is checked in. They passed on the 12-thread build laid out the same way, which stays in the sweep as `t12` (74.5 MHz).
+2. **Speed.** 60 MHz is met at the typical corner (the conditions on the bench) with 1.9 ns in hand, and missed at the slow corner (42.1 MHz). The sweep tries a truer wire capacitance for the repair steps (+1.7 MHz at 12 threads). Beyond flow settings, the gain is in the execute stage in RTL (decode ahead of the instruction register), which changes nothing the model sees if done as pure retiming. The demo board's clock is programmable, so a lower rate is always available. The write-up gives the measured numbers per corner.
+3. **Nothing has run on hardware.** No FPGA build yet.
 4. **The compiler slips.** The assembler already covers every program, so the entry stands without it.
 
 ## Test gaps to close
