@@ -1,8 +1,117 @@
 # Layout: what the flow has told us so far
 
-Nothing here is a result on silicon, and no run has produced a GDS yet. This
+Nothing here is a result on silicon, and no run has passed yet: the eight of
+26 December ran to the end and wrote a GDS each, all with wiring errors. This
 page records what each layout run measured, what was changed because of it, and
-how to run the next experiment. The newest run is first.
+how to run the next experiment. The newest runs are first.
+
+## Runs 4 to 11, 25 and 26 December: routed, except for a few nets across the memories
+
+The `gds` job (12 threads) and the seven layouts of the sweep (14 and 16
+threads) all finished, in 1.8 to 5.4 hours. All failed the same way.
+
+| run | threads | cells um2 | wire m | left after 24 passes | of which over a memory | nets those sit on | spots in plain logic | clock MHz typ / slow / fast |
+|---|---|---|---|---|---|---|---|---|
+| `gds` | 12 | 505k | 2.86 | 166 | 164 | 4 | 1 | 67.7 / 41.7 / 102.3 |
+| `t14` | 14 | 530k | 3.33 | 507 | 503 | 11 | 1 | 66.9 / 41.3 / 103.0 |
+| `t16` | 16 | 558k | 3.85 | 300 | 294 | 7 | 4 | 63.2 / 39.8 / 96.8 |
+| `t16fan` | 16 | identical to `t16` in every number (see below) | | | | | | |
+| `t16hold` | 16 | 526k | 3.82 | 176 | 174 | 3 | 2 | 63.3 / 39.9 / 96.7 |
+| `t16lean` | 16 | identical to `t16hold` | | | | | | |
+| `t16pad` | 16 | 558k | 4.03 | 328 | 328 | 24 | 0 | 63.7 / 40.3 / 96.8 |
+| `t16m3` | 16 | 558k | 4.11 | 657 | 648 | 24 | 4 | 59.3 / 37.3 / 90.4 |
+
+The 12-thread run in detail (the user sent its whole run directory, so the
+routed layout and the global router's plan could be read directly):
+
+- **166 violations, 164 of them on four nets**, all Metal4 shorts and spacing
+  errors against the power straps of a memory. The other two are one spot in
+  the logic where a pin sits beside a clock wire.
+- **LVS fails for the same reason and no other.** Every cell matches. The
+  layout has five nets fewer than the netlist: those four signals, VPWR and
+  VGND are one net, joined by the shorts.
+- The 189 "illegal overlaps" Magic reports are the same wires again.
+- The global router's plan (`after_grt.guide`) sends 9 nets more than 15 um
+  into a memory, on Metal2 and Metal3. Nothing can be built there: the macro
+  blocks Metal3, the keep-out blocks Metal2, and Metal4 over a memory is its
+  own power straps, 2.81 um wide every 5.62 um. The detailed router found
+  another way for five of the nine and gave up on four.
+- The ancestor matrix and the thread timers, where run 3 was stuck, are clean.
+  They are clean in the 16-thread runs as well.
+
+Why the global router plans wires where none can go:
+
+1. The memories were stacked at the left with their pin rows facing each other
+   across a channel 145 um high. The channel's only way out is its right-hand
+   end, and Metal3 is the only horizontal layer: 345 tracks.
+2. The placer filled the channel with 2,026 cells (it is free area next to 348
+   memory pins). In the routed layout 236 wires leave it through the mouth, and
+   the global router is told to use at most 80 % of Metal3, 276 tracks.
+3. The global router ended "with congestion" after 61 extra rounds (overflow
+   263 on Metal3, 108 on Metal2), which the Tiny Tapeout settings allow
+   (`GRT_ALLOW_CONGESTION`). What it cannot fit legally it draws anyway, and
+   it drew these nets across a memory, where its capacity is zero: one of
+   them goes from the channel into the lower memory, over 90 um down, out through
+   the memory's right-hand side and back up past the mouth.
+
+That the mouth is the cause is an inference from these three facts, not
+something a run has shown; the `stack` variant in the sweep is the control.
+
+Ken Pettit's PRISM entry, which this floorplan was taken from, has the same
+two memories in the same places and carries a custom step for exactly this
+("the detailed router then stalls at the channel's mouth", in its
+`odb_density_screens.py`): it thins the cells in the channel and at its mouth.
+Moirai now removes the channel instead.
+
+What this says about the earlier conclusions:
+
+- **Sixteen threads does route.** After run 3 these notes said the design "sits
+  on the edge of what routes" at 16 threads. With Metal2 kept for pin access
+  (the change made after run 3) the 16-thread layouts finish the logic as well
+  as the 12-thread one does; what failed in all eight is the same handful of
+  nets across the memories. `t16m3` shows the limit: with Metal3 cut to 70 %
+  it took 5.4 hours and lost 4 MHz.
+- **The fanout setting did nothing.** The notes for run 3 claimed nets would be
+  buffered above 16 loads instead of 10. The cell library limits every output
+  to 8 loads (`default_max_fanout : 8`) and the tool takes the smaller number:
+  16 (`t16`) and 20 (`t16fan`) produced the same 5,408 buffers on the same
+  1,366 nets, and identical layouts. The setting is removed.
+- **The speed claim was wrong.** Before layout the slow corner was estimated at
+  +6 ns of slack at 60 MHz. Measured on the routed layout with extracted wires
+  it is -7.4 ns: 41.7 MHz at 1.08 V and 125 C, 67.7 MHz at 1.2 V and 25 C,
+  102 MHz at 1.32 V and -40 C (12 threads). The flow's own estimate just before
+  detailed routing had the typical corner at +5.4 ns; extraction made it +1.8.
+  On the nets of the slowest paths the extracted capacitance is 1.3 times the
+  estimate at the median and up to 2 times on the long ones, so the repair
+  steps sized cells and buffers for wires lighter than the real ones.
+- The slowest paths all start at the instruction register and end in the
+  thread timers (192 of the worst 2,000), the register file (507), the thread
+  states and the program counters: the execute stage. That is where a faster
+  clock has to come from, by flow settings first (`fast`, `td` in the sweep)
+  and by RTL if those are not enough.
+- Hold is met at every corner in every run (+0.04 to +0.09 ns at the fast
+  corner, on top of the 0.1 ns of clock uncertainty the check already takes).
+
+What changed because of it:
+
+| change | where | why |
+|---|---|---|
+| **the memories lie side by side along the bottom edge, pin rows up** | `MACROS`, `ROUTING_OBSTRUCTIONS` in `src/config.json` | no channel and no mouth: both pin rows face 516 um of open logic. The second memory is 539.52 um to the right of the first (12 power-stripe pitches and 1,124 routing tracks), so its power columns and pins meet the grids exactly as the first one's do |
+| **one free site on each side of every cell** | `GPL_CELL_PADDING`, `DPL_CELL_PADDING` 2, density 62 | every run without it left 1 to 4 spots in plain logic where a pin could not be reached; `t16pad`, the one run with it, left none and converged about twice as fast in the early passes |
+| the fanout setting is gone | `src/config.json` | it had no effect |
+| the report says pass or fail first, lists the nets planned across a memory, splits what is left into "over a memory" and "plain logic", and gives the fastest clock per corner | `flow/report.py` | the old headline was "Finished: a GDS was written" on runs that had failed |
+| the artifact keeps the routed layout and the global router's plan, compressed (about 6 MB) | `flow/report.py --out` | this analysis needed the 400 MB archive; the next one will not |
+| new sweep set | `flow/variants.json` | see "The sweep" |
+
+The layout stays at 12 threads for this round. Sixteen is no longer ruled out
+by routing; it is slower by 4.5 MHz, and the first aim is still one build
+through DRC, LVS, the precheck and the gate-level tests, none of which has run
+on a clean layout yet.
+
+Neither the new floorplan nor the padding at 12 threads has been through a
+layout run. Two things in particular are untested: the power-stripe step
+(`odb_stripes.py`) with two memories that do not share their columns, and the
+typical-corner margin (1.8 ns before) with padded cells.
 
 ## Run 3, 25 December 10:40 UTC: stuck in two blocks
 
@@ -253,32 +362,57 @@ below, and by hand from Actions -> sweep -> Run workflow (names, `default` or
 the watchdog or runs out of time, and keeps the run's logs as an artifact named
 `sweep-<variant>`.
 
-The default set is the ways back up from the 12-thread layout:
+The default set, from 26 December:
 
 | variant | what it tries |
 |---|---|
-| `t16` | 16 threads with the settings as checked in |
-| `t14` | 14 threads |
-| `t16fan` | 16 threads; a net is buffered above 20 loads instead of 16, so that signals going to all 16 threads are not split |
-| `t16pad` | 16 threads; one free site beside every cell |
-| `t16hold` | 16 threads; hold margin 0.05 ns instead of 0.1, which removes most hold buffers and halves the cushion |
-| `t16lean` | 16 threads; `t16fan` and `t16hold` together |
-| `t16m3` | 16 threads; the planner is offered 70 % of Metal3 |
+| `t16` | 16 threads with the settings as checked in (density 66) |
+| `t14` | 14 threads (density 64) |
+| `t16hold` | 16 threads; hold repair aims 0.05 ns above the check instead of 0.1. On 26 December that was 528 delay cells instead of 2,446, 32,000 um2 less, and the final hold slack was no worse. The final check does not change |
+| `nopad` | control: 12 threads without the free site beside each cell |
+| `stack` | control: 12 threads, padded, with the memories stacked as before |
+| `fast` | 12 threads; the timing repair is asked for 1.5 ns of spare time instead of none, to make up for wire estimates that come out light |
+| `td` | 12 threads; timing-driven placement |
 
-By hand only: `base` (the checked-in layout), `flat` and `m2open` (controls:
-without the per-layer reserves, without the Metal2 keep-out), `halo`, `td`,
-`fifo8`.
+By hand only: `base` (the checked-in layout), `t16nopad`, `t16fast`, `fifo8`.
+The variants of 25 December that are gone: `t16fan` and `t16lean` changed a
+setting that has no effect, `t16m3` was worse in every number, `t16pad` is
+now what `t16` is.
 
-To read a result: a violation count that falls by a large factor in the first
-four passes is a run that will finish. `flow/report.py --hopeless` holds the
+To read a result: the summary's first line says passed or failed. "Planned
+across a memory" should say none; any net listed there will most likely end as
+a short. A violation count that falls by a large factor in the first four
+passes is a run that will finish. `flow/report.py --hopeless` holds the
 thresholds the watchdog uses: more than 12,000 after pass 3, 5,000 after pass
-5 or 1,000 after pass 10 stops the run. The one run that converged had 4,872,
-621 and 90 at those points.
+5 or 1,000 after pass 10 stops the run. None of the eight runs of 26 December
+came near them (the worst had 5,394 after pass 3).
 
 By hand, on any LibreLane run directory or on an unpacked `flow-report`
 artifact:
 
     python3 flow/report.py runs/wokwi
+
+## Checks after the changes of 26 December
+
+Run here. No layout has been run with these settings.
+
+- No RTL changed, so the lockstep and planted-bug results below stand.
+- **The protocol suite on the flow's own netlist.** The 12-thread layout of 26
+  December failed in its wiring, but its netlist (`final/nl`, after the flow's
+  buffering, clock tree and hold repair) is what the Tiny Tapeout gate-level
+  job would test. With IHP's cell and SRAM models, zero delay: 17 of 17 pass.
+  The cell models were adapted as in the earlier gate runs (timing blocks
+  removed, for the Icarus version here), so CI may still differ.
+- `flow/report.py` on all eight run directories of 26 December and on run 3's
+  artifact: every number in the section at the top comes from it or from the
+  routed layout and the global router's plan in the 12-thread run directory.
+  The watchdog's verdicts are unchanged: it would stop run 3 and none of the
+  eight.
+- `flow/variant.py` on a copy of the config: `stack` puts the second memory
+  and the keep-outs back where they were; the others change only what their
+  notes say.
+- Not run, and not runnable here: placement and routing with the new
+  floorplan, the power-stripe step with it, DRC on a GDS, the precheck.
 
 ## Checks after the changes of 25 December (evening)
 

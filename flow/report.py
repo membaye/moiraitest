@@ -15,10 +15,13 @@ is still going or was stopped, which is when it is needed most.
 
 Everything is parsed from logs, so every reader is allowed to find nothing.
 """
-import glob, json, os, re, shutil, sys
+import glob, gzip, json, os, re, shutil, sys
 
 DIE = (1724.16, 710.64)
-MACROS = {'imem': (3.36, 3.78, 420.0, 195.12), 'dmem': (3.36, 340.2, 420.0, 531.54)}
+SRAM = (416.64, 191.34)                 # RM_IHPSG13_1P_512x32_c2_bm_bist
+# name -> (x0, y0, x1, y1, y of the edge the signal pins are on); replaced by the run's own placement when it is known
+MACROS = {'imem': (3.36, 3.78, 420.0, 195.12, 195.12), 'dmem': (542.88, 3.78, 959.52, 195.12, 195.12)}
+DEEP = 15.0                             # further inside a memory than this, no wire can be built (um)
 NUM = r'(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)'
 
 
@@ -36,6 +39,52 @@ def text(path, cap=40 << 20):
         with open(path, errors='replace') as f: return f.read(cap)
     except OSError:
         return ''
+
+
+def macros(run):
+    """Where this run put the memories, from its resolved configuration."""
+    try:
+        cfg = json.load(open(os.path.join(run, 'resolved.json')))
+        out = {}
+        for m in cfg['MACROS'].values():
+            for inst, w in m['instances'].items():
+                x, y = (float(v) for v in w['location'])
+                up = w.get('orientation', 'N') in ('FS', 'S')       # flipped about x: the pin row is the top edge
+                out[inst.split('.')[0]] = (x, y, round(x + SRAM[0], 3), round(y + SRAM[1], 3), round(y + SRAM[1], 3) if up else y)
+        return out or None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def in_memory(x, y, margin=0.0):
+    """Name of the memory this point is over (at least margin um inside it), or None."""
+    for name, (x0, y0, x1, y1, _) in MACROS.items():
+        if x0 + margin <= x <= x1 - margin and y0 + margin <= y <= y1 - margin: return name
+    return None
+
+
+def guides(run):
+    """Nets the global router planned across a memory: (file, {net: boxes deep inside}).  Nothing can be
+    built there (Metal3 is blocked by the macro, Metal2 by the keep-out, Metal4 is its power straps).  In
+    the eight layouts of 26 December every net left shorted at the end was one of these."""
+    fs = sorted(glob.glob(os.path.join(run, '*', '*.guide')), key=os.path.getmtime)
+    if not fs: return None
+    deep, net = {}, None
+    try:
+        with open(fs[-1], errors='replace') as f:
+            for line in f:
+                p = line.split()
+                if len(p) == 1:
+                    if p[0] not in '()': net = p[0]
+                elif len(p) >= 5:
+                    try: x0, y0, x1, y1 = (int(v) / 1000 for v in p[:4])
+                    except ValueError: continue
+                    for a, b, c, d, _ in MACROS.values():
+                        if min(x1, c - DEEP) > max(x0, a + DEEP) and min(y1, d - DEEP) > max(y0, b + DEEP):
+                            deep[net] = deep.get(net, 0) + 1
+    except OSError:
+        return None
+    return os.path.relpath(fs[-1], run), deep
 
 
 def step_log(d):
@@ -119,13 +168,11 @@ def drc_parse(path):
 
 def where(x, y):
     """Plain words for a spot on the die."""
-    for name, (x0, y0, x1, y1) in MACROS.items():
-        face = y1 if name == 'imem' else y0          # the side the signal pins are on
+    for name, (x0, y0, x1, y1, face) in MACROS.items():
         if x0 - 1 <= x <= x1 + 1:
             if abs(y - face) <= 3: return f"at {name}'s pin row (x {x - x0:.1f} along it)"
             if y0 <= y <= y1: return f'over {name}, {abs(y - face):.0f} um from its pins'
             if abs(y - face) <= 30 and (y > y1 or y < y0): return f"{abs(y - face):.0f} um in front of {name}'s pins"
-    if x <= 421: return 'in the pocket above dmem, under the pins' if y > 531 else 'between the memories' if 195 < y < 340 else 'left column'
     if y > DIE[1] - 12 and x < 200: return 'at the top-edge pins'
     return 'in the logic'
 
@@ -144,12 +191,12 @@ def heat(points, cols=64, rows=20):
         line = ''
         for c in range(cols):
             x = (c + .5) / cols * DIE[0]; y = (r + .5) / rows * DIE[1]
-            inm = any(a <= x <= b2 and b <= y <= d for a, b, b2, d in MACROS.values())
+            inm = in_memory(x, y) is not None
             n = g[r][c]
             line += shade[min(9, 1 + int(8.999 * n / top))] if n else ('m' if inm else ' ')
         out.append('|' + line + '|')
     return '\n'.join(['+' + '-' * cols + '+'] + out + ['+' + '-' * cols + '+',
-                     f'darkest cell: {top} markers; m = memory macro; the pins are along the top edge at the left'])
+                     f'darkest cell: {top} markers; m = memory macro; the chip pins are along the top edge at the left'])
 
 
 def sta_paths(d, n=8):
@@ -190,7 +237,7 @@ def metrics(run, st):
     return cur, src, since
 
 
-def collect(run):
+def collect(run, full=True):
     st = steps(run)
     r = dict(run=run, steps=[f'{n}-{name}' for n, name, _ in st], stages=[], repairs=[], grt=[], drt=None)
     if not st: return r
@@ -256,6 +303,12 @@ def collect(run):
     r['gds'] = bool(glob.glob(os.path.join(run, 'final', 'gds', '*.gds')))
     err = text(os.path.join(run, 'error.log'))
     r['errors'] = [l for l in err.split('\n') if l.strip()][-12:]
+    # PSM-0069 is expected: the power-grid check runs before the step that connects the memories
+    r['failed'] = [l.strip() for l in err.split('\n') if l.strip() and 'PSM-0069' not in l]
+    r['clock_period'] = None
+    try: r['clock_period'] = float(json.load(open(os.path.join(run, 'resolved.json')))['CLOCK_PERIOD'])
+    except (OSError, ValueError, KeyError, TypeError): pass
+    if full: r['guides'] = guides(run)
     fl = text(os.path.join(run, 'flow.log'))
     r['flow_tail'] = [l.rstrip() for l in fl.split('\n') if l.strip()][-14:] if r['gds'] or (r['drt'] and r['drt']['done']) else []
     return r
@@ -302,6 +355,8 @@ def brief(r):
         out.append(f"detailed routing pass {max(len(d['violations']), d['started'] - 1, 0)}" +
                    (f", violations by pass {'..' if len(d['violations']) > 8 else ''}{d['violations'][-8:]}" if d['violations'] else ', first pass still running') +
                    (f", now {d['progress'][0]}% with {d['progress'][1]}" if d['progress'] else ''))
+    g = r.get('guides')
+    if g and g[1]: out.append(f'{len(g[1])} nets planned across a memory (where no wire can be built)')
     if r.get('drc') and len(r['drc']) <= 12:
         out.append('left: ' + ', '.join(f'{kind} {lay} ({x:.1f}, {y:.1f}) {where(x, y)}' for kind, lay, x, y, _ in r['drc']))
     if r['gds']: out.append('GDS written')
@@ -316,7 +371,12 @@ def markdown(r, label):
     if not r['steps']:
         return '\n'.join(o + ['No LibreLane step directories found: the flow did not start.'])
     d = r['drt']
-    if r['gds']: head = 'Finished: a GDS was written.'
+    bad = r.get('failed') or []
+    errs = '; '.join(re.sub(r'\s*-\s*deferred$', '', b).rstrip('.') for b in bad[:6])
+    if bad and (r['gds'] or 'reportmanufacturability' in r['steps'][-1]):
+        head = f'Failed. The flow ran to the end{" and wrote a GDS" if r["gds"] else ""}, but with errors: {errs}.'
+    elif bad: head = f"Failed in `{r['steps'][-1]}`: {errs}."
+    elif r['gds']: head = 'Passed: a GDS was written and the flow reported no errors.'
     elif d and d['done']: head = f"Detailed routing finished; the flow stopped later, in `{r['steps'][-1]}`."
     else: head = f"Stopped in `{r['steps'][-1]}`."
     o += [f'**{head}**', '']
@@ -381,11 +441,34 @@ def markdown(r, label):
         o.append('')
     why = hopeless(r)
     if why: o += [f'**Not converging:** {why}.', '']
+    g = r.get('guides')
+    if g is not None:
+        gf, deep = g
+        o += ['### Planned across a memory', '']
+        if deep:
+            names = sorted(deep, key=lambda n: -deep[n])
+            o += [f'**The global router planned {len(deep)} nets across a memory** (`{gf}`), more than {DEEP:.0f} um inside it. '
+                  'No wire can be built there. The detailed router has to find each of them another way, and the ones '
+                  'it cannot move end as shorts against the memory\'s power straps: '
+                  + ', '.join(f'`{n}`' for n in names[:16]) + (' ...' if len(names) > 16 else '') + '.', '']
+        else:
+            o += [f'None: no net has a guide more than {DEEP:.0f} um inside a memory (`{gf}`).', '']
     if r.get('drc') is not None:
         v = r['drc']; by = {}
         for kind, lay, x, y, src in v: by[(kind, lay)] = by.get((kind, lay), 0) + 1
         o += [f"### Where the router is stuck (`{r['drc_file']}`, {len(v):,} markers)", '',
               ', '.join(f'{kind} on {lay}: {n:,}' for (kind, lay), n in sorted(by.items(), key=lambda z: -z[1])[:10]), '']
+        mem = [z for z in v if in_memory(z[2], z[3], -1.0)]
+        rest = [z for z in v if not in_memory(z[2], z[3], -1.0)]
+        nets = lambda zs: sorted({n for z in zs for n in re.findall(r'net:(\S+)', z[4]) if n not in ('VPWR', 'VGND')})
+        if v:
+            o += [f'Of these, {len(mem):,} over a memory or at its edge, on {len(nets(mem))} signal nets'
+                  + (' (' + ', '.join(f'`{n}`' for n in nets(mem)[:12]) + (' ...' if len(nets(mem)) > 12 else '') + ')' if mem else '')
+                  + f'; {len(rest):,} in plain logic' + (f' ({len(nets(rest))} net{"s" if len(nets(rest)) != 1 else ""})' if rest else '') + '.', '']
+        if rest and len(v) > 60 and len(rest) <= 40:
+            o += ['In plain logic:', '', '| kind | layer | x um | y um | between |', '|---|---|---|---|---|']
+            o += [f'| {kind} | {lay} | {x:.2f} | {y:.2f} | `{src[:110]}` |' for kind, lay, x, y, src in sorted(rest, key=lambda z: (z[2], z[3]))]
+            o.append('')
         top, made, logic = named(v)
         if top:
             o += ['On which signals (indices dropped): ' + ', '.join(f'`{k}` {n:,}' for k, n in top) +
@@ -402,13 +485,17 @@ def markdown(r, label):
         since = r.get('metrics_since', {})
         corners = sorted({key.split('corner:')[1] for key in m if 'corner:' in key and '__' not in key.split('corner:')[1]})
         if corners:
-            o += ['### Timing by corner', '', '| corner | setup slack ns | setup failures | hold slack ns | hold failures | as of step |', '|---|---|---|---|---|---|']
+            per = r.get('clock_period')
+            o += ['### Timing by corner', '', '| corner | setup slack ns | setup failures | fastest clock MHz | hold slack ns | hold failures | as of step |', '|---|---|---|---|---|---|---|']
             for c in corners:
                 g = lambda key: m.get(f'{key}__corner:{c}')
                 f = lambda v, sign=False: '-' if v is None else (f'{v:+.3f}' if sign else f'{v}')
-                o.append(f"| {c} | {f(g('timing__setup__ws'), True)} | {f(g('timing__setup_vio__count'))} | {f(g('timing__hold__ws'), True)} | "
+                ws = g('timing__setup__ws')
+                mhz = f'{1000 / (per - ws):.1f}' if per and isinstance(ws, (int, float)) and per - ws > 0 else '-'
+                o.append(f"| {c} | {f(ws, True)} | {f(g('timing__setup_vio__count'))} | {mhz} | {f(g('timing__hold__ws'), True)} | "
                          f"{f(g('timing__hold_vio__count'))} | {since.get(f'timing__setup__ws__corner:{c}', '?')} |")
-            o += ['', 'A corner whose numbers date from `staprepnr` was last timed on the unbuffered netlist, before placement: ignore it.', '']
+            o += ['', 'Only numbers dated `stapostpnr` are measured on the routed layout with extracted wires. Earlier steps work from '
+                      'wire estimates, which on this design came out about a third low; a corner dated `staprepnr` was last timed before placement.', '']
         o += [f"### Metrics (`{r['metrics_from']}`)", '']
         want = ('route__drc_errors', 'route__wirelength', 'antenna__violating', 'design__instance__utilization', 'design__instance__area__stdcell',
                 'drc_error', 'lvs', 'xor_difference', 'design__violations', 'clock__skew__worst_setup', 'timing__setup__ws', 'timing__hold__ws',
@@ -423,6 +510,9 @@ def markdown(r, label):
              [f'| {s:+.2f} | {c} | `{a}` | `{b}` |' for s, c, a, b in p] + ['']
     if r['errors']:
         o += ['### error.log (tail)', '', '```'] + [e[:300] for e in r['errors']] + ['```', '']
+        if any('PSM-0069' in e for e in r['errors']):
+            o += ['PSM-0069 is expected here: the power-grid check runs before the step that connects the memories '
+                  '(Project.ExtendPowerStripes), and LVS checks the result.', '']
     if r.get('flow_tail'):
         o += ['### How the flow ended (flow.log, last lines)', '', '```'] + [e[:300] for e in r['flow_tail']] + ['```', '']
     return '\n'.join(o)
@@ -442,13 +532,24 @@ def keep(run, out):
         q = os.path.join(out, 'run', os.path.relpath(p, run)); os.makedirs(os.path.dirname(q), exist_ok=True)
         try: shutil.copyfile(p, q)
         except OSError: pass
+    # the routed layout and the global router's plan, compressed: what a post-mortem needs most
+    big = sorted(glob.glob(os.path.join(run, '*', '*.guide')), key=os.path.getmtime)[-1:]
+    big += sorted(glob.glob(os.path.join(run, '*detailedrouting', '*.def')), key=os.path.getmtime)[-1:]
+    for p in big:
+        try:
+            if os.path.getsize(p) > (120 << 20): continue
+            q = os.path.join(out, 'run', os.path.relpath(p, run)) + '.gz'; os.makedirs(os.path.dirname(q), exist_ok=True)
+            with open(p, 'rb') as a, gzip.open(q, 'wb', compresslevel=6) as b: shutil.copyfileobj(a, b)
+        except OSError:
+            pass
 
 
 def main(a):
     run = next((x for x in a if not x.startswith('--') and os.path.isdir(x)), 'runs/wokwi')
     opt = lambda n: a[a.index(n) + 1] if n in a and a.index(n) + 1 < len(a) else None
-    r = collect(run)
-    global DIE
+    global DIE, MACROS
+    MACROS = macros(run) or MACROS
+    r = collect(run, full='--hopeless' not in a)
     if r.get('die'): DIE = r['die']
     if '--hopeless' in a:                 # exit 3 with the reason when the run is not worth more hours
         why = hopeless(r)

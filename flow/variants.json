@@ -1,15 +1,15 @@
 {
-  "base":    {"note": "src/config.json as checked in: 12 threads"},
-  "t16":     {"note": "16 threads, nothing else changed", "config": {"VERILOG_DEFINES": []}},
-  "t14":     {"note": "14 threads", "config": {"VERILOG_DEFINES": ["MOIRAI_NT=14"]}},
-  "t16fan":  {"note": "16 threads; buffer a net above 20 loads, not 16", "config": {"VERILOG_DEFINES": [], "MAX_FANOUT_CONSTRAINT": 20}},
-  "t16pad":  {"note": "16 threads; one free site beside every cell", "config": {"VERILOG_DEFINES": [], "GPL_CELL_PADDING": 2, "DPL_CELL_PADDING": 2, "PL_TARGET_DENSITY_PCT": 66}},
-  "t16hold": {"note": "16 threads; hold margin 0.05 ns instead of 0.1 (far fewer hold buffers, half the cushion)", "config": {"VERILOG_DEFINES": [], "PL_RESIZER_HOLD_SLACK_MARGIN": 0.05}},
-  "t16lean": {"note": "16 threads; both of the above buffer savings", "config": {"VERILOG_DEFINES": [], "MAX_FANOUT_CONSTRAINT": 20, "PL_RESIZER_HOLD_SLACK_MARGIN": 0.05}},
-  "t16m3":   {"note": "16 threads; offer the planner only 70 % of Metal3 as well, to push the placer harder", "config": {"VERILOG_DEFINES": [], "GRT_LAYER_ADJUSTMENTS": [0, 0.45, 0.3, 0, 0]}},
-  "flat":    {"note": "control: 12 threads with the same 10 % reserve on every layer", "config": {"GRT_LAYER_ADJUSTMENTS": [0, 0, 0, 0, 0]}},
-  "m2open":  {"note": "control: 12 threads, Metal2 allowed over the memories again", "config": {"ROUTING_OBSTRUCTIONS": null}},
-  "halo":    {"note": "12 threads; cells kept 30 um from the memories' pin faces", "config": {"FP_MACRO_VERTICAL_HALO": 30}},
-  "td":      {"note": "12 threads; timing-driven placement", "config": {"PL_TIMING_DRIVEN": true}},
-  "fifo8":   {"note": "12 threads and 8-byte host FIFOs (Ethernet transmit would have to move to data memory)", "defines": ["MOIRAI_FIFO_AW=3"]}
+  "base":     {"note": "src/config.json as checked in: 12 threads, memories side by side, padded cells"},
+  "t16":      {"note": "16 threads", "config": {"VERILOG_DEFINES": [], "PL_TARGET_DENSITY_PCT": 66}},
+  "t14":      {"note": "14 threads", "config": {"VERILOG_DEFINES": ["MOIRAI_NT=14"], "PL_TARGET_DENSITY_PCT": 64}},
+  "nopad":    {"note": "control: 12 threads without the free site beside each cell", "config": {"GPL_CELL_PADDING": 0, "DPL_CELL_PADDING": 0, "PL_TARGET_DENSITY_PCT": 56}},
+  "t16hold":  {"note": "16 threads; hold repair aims 0.05 ns above the check instead of 0.1 (1,900 fewer delay cells on 26 December; the final check is the same)", "config": {"VERILOG_DEFINES": [], "PL_TARGET_DENSITY_PCT": 66, "PL_RESIZER_HOLD_SLACK_MARGIN": 0.05}},
+  "t16nopad": {"note": "control: 16 threads without the padding", "config": {"VERILOG_DEFINES": [], "GPL_CELL_PADDING": 0, "DPL_CELL_PADDING": 0, "PL_TARGET_DENSITY_PCT": 56}},
+  "stack":    {"note": "control: 12 threads, padded, with the memories stacked at the left as before 26 December",
+               "place": {"dmem.sram": {"location": [3.36, 340.2], "orientation": "N"}},
+               "config": {"ROUTING_OBSTRUCTIONS": ["Metal2 3.36 3.78 420.0 192.5", "Metal2 3.36 342.8 420.0 531.54"]}},
+  "fast":     {"note": "12 threads; the timing repair is asked for 1.5 ns of spare time instead of none (more and bigger cells)", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 1.5, "GRT_RESIZER_SETUP_SLACK_MARGIN": 1.5}},
+  "td":       {"note": "12 threads; timing-driven placement", "config": {"PL_TIMING_DRIVEN": true}},
+  "t16fast":  {"note": "16 threads with the 1.5 ns request", "config": {"VERILOG_DEFINES": [], "PL_TARGET_DENSITY_PCT": 66, "PL_RESIZER_SETUP_SLACK_MARGIN": 1.5, "GRT_RESIZER_SETUP_SLACK_MARGIN": 1.5}},
+  "fifo8":    {"note": "12 threads and 8-byte host FIFOs (Ethernet transmit would have to move to data memory)", "defines": ["MOIRAI_FIFO_AW=3"]}
 }

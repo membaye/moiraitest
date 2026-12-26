@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Apply one entry of flow/variants.json to src/config.json, for a layout experiment.
+An entry may hold "config" (keys to set), "defines" (added to VERILOG_DEFINES) and "place"
+(a new location and orientation for a macro instance).
 
     python3 flow/variant.py NAME        rewrites src/config.json in the working copy
     python3 flow/variant.py --list      names, one per line
@@ -12,8 +14,9 @@ import json, os, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 V = json.load(open(os.path.join(here, 'variants.json')))
-# What the sweep runs on every push: the ways back to more threads than the checked-in layout has.
-DEFAULT = ['t16', 't14', 't16fan', 't16pad', 't16hold', 't16lean', 't16m3']
+# What the sweep runs on every push: more threads than the checked-in layout has, a control for each
+# of its two newest settings, and two ways to a faster clock.
+DEFAULT = ['t16', 't14', 't16hold', 'nopad', 'stack', 'fast', 'td']
 
 
 def main(a):
@@ -33,11 +36,16 @@ def main(a):
     cfg.pop('//', None)
     v = V[name]
     cfg.update(v.get('config', {}))
+    for inst, where in v.get('place', {}).items():          # move a macro instance, keep its views
+        hit = [m for m in cfg.get('MACROS', {}).values() if inst in m.get('instances', {})]
+        if not hit: sys.exit(f'variant {name}: no macro instance {inst} in src/config.json')
+        hit[0]['instances'][inst] = where
     if v.get('defines'): cfg['VERILOG_DEFINES'] = list(cfg.get('VERILOG_DEFINES', [])) + v['defines']
     json.dump(cfg, open(path, 'w'), indent=2)
     print(f"variant {name}: {v.get('note', '')}")
     for key in sorted(set(v.get('config', {})) | ({'VERILOG_DEFINES'} if v.get('defines') else set())):
         print(f'  {key} = {json.dumps(cfg[key])}')
+    for inst, where in v.get('place', {}).items(): print(f'  {inst} at {json.dumps(where)}')
     return 0
 
 

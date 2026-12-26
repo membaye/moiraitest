@@ -95,7 +95,7 @@ This is a check, and it is also a debugger: after a replay the model holds every
 
 ## 5. The same tests on gates
 
-The protocol tests run unchanged on the synthesized netlist with IHP's cell models and IHP's SRAM model (`make GATES=yes` in `test/`; the Tiny Tapeout flow runs this on the laid-out netlist). All 17 pass on the netlist from `syn/synth.sh`.
+The protocol tests run unchanged on the synthesized netlist with IHP's cell models and IHP's SRAM model (`make GATES=yes` in `test/`; the Tiny Tapeout flow runs this on the laid-out netlist). All 17 pass on the netlist from `syn/synth.sh`, at 16 and at 12 threads. On 26 December they were also run on the netlist the layout flow itself produced for the 12-thread build, with its buffers, clock tree and hold cells (zero delay; that layout failed in its wiring, which does not change the netlist): 17 of 17. In CI this job has not run yet, because it waits for a clean layout.
 
 ## 6. Static checks
 
