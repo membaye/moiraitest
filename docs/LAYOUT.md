@@ -1,9 +1,59 @@
 # Layout: what the flow has told us so far
 
-Nothing here is a result on silicon, and no run has passed yet: the eight of
-26 December ran to the end and wrote a GDS each, all with wiring errors. This
-page records what each layout run measured, what was changed because of it, and
-how to run the next experiment. The newest runs are first.
+Nothing here is a result on silicon. The 12-thread build passed the whole
+flow, the Tiny Tapeout precheck and the gate-level tests on 26 December; the
+16-thread build has not routed yet. This page records what each layout run
+measured, what was changed because of it, and how to run the next experiment.
+The newest runs are first.
+
+## Runs 12 to 19, 26 December 18:14 UTC: the first clean layout
+
+Eight layouts with the memories side by side and one free site beside every
+cell (commit `3f136fe` on the `layout` branch).
+
+| run | threads | result | passes to zero | nets planned across a memory | wire m | clock MHz typ / slow / fast |
+|---|---|---|---|---|---|---|
+| `gds` | 12 | **passed** | 6 | none | 3.16 | 65.4 / 40.1 / 99.5 |
+| `td` (timing-driven placement) | 12 | **passed**, in one hour | 6 | none | 2.93 | 74.5 / 46.9 / 112.4 |
+| `fast` (timing repair asked for 1.5 ns spare) | 12 | **passed** | 8 | none | 3.17 | 74.9 / 45.9 / 113.6 |
+| `stack` (control: old floorplan, padded) | 12 | failed, stopped by the watchdog | - | 64 | 3.08 | |
+| `nopad` (control: new floorplan, no padding) | 12 | failed, stopped by the watchdog | - | 15 | 3.15 | |
+| `t16hold` | 16 | failed, stopped by the watchdog | - | 51 | 4.23 | |
+| `t16`, `t14` | 16, 14 | still running when this was written | | | | |
+
+The `gds` job in detail:
+
+- Detailed routing: 22,872 -> 9,805 -> 8,951 -> 435 -> 5 -> 0 violations. The
+  global router ended with an overflow of 20 (it was 374 with the stacked
+  memories) and no net more than 15 um inside a memory.
+- The flow reported no errors: routing, LVS, antenna and hold at all three
+  corners, setup at the typical corner.
+- **Precheck passed** (KLayout DRC with the IHP rule deck on the final GDS,
+  pin and layer checks).
+- **Gate-level tests passed**: the 17 protocol tests on the flow's own
+  netlist, in CI, with the unmodified IHP cell models.
+- The only red job is `viewer`, which publishes a 3D view to GitHub Pages:
+  Pages is not switched on for the repository (Settings, Pages, Source:
+  GitHub Actions).
+
+What the controls say: with the old floorplan (`stack`) 64 nets were planned
+across a memory even with padded cells, and with the new floorplan but no
+padding (`nopad`) 15 were, with a global-routing overflow of 2,118 against 20.
+So both changes were needed, and the padding does more than free pins: it
+makes the placer spread the cells that crowd the memories' pin rows.
+
+Timing-driven placement is better in every number at 12 threads and is now
+the checked-in setting. It also changes where the buffers come from: the
+placer inserts them where the timing needs them, and the later repair step
+adds 67 instead of 4,671.
+
+Sixteen threads did not route this time. With padded cells its wire grows
+from 3.85 m to 4.23 m, the global router is at 69 % of what it is offered
+with an overflow of 5,646, and 51 nets are planned across a memory. Metal3,
+the only horizontal layer, is what runs out: the 12-thread layout uses 52 %
+of all Metal3 tracks, and 16 threads would need about 70 %. The next sweep
+tries the ways to less wire at 16 threads: timing-driven placement, padding
+only at legalisation, more of Metal3 offered, and fewer hold cells.
 
 ## Runs 4 to 11, 25 and 26 December: routed, except for a few nets across the memories
 
@@ -108,8 +158,8 @@ by routing; it is slower by 4.5 MHz, and the first aim is still one build
 through DRC, LVS, the precheck and the gate-level tests, none of which has run
 on a clean layout yet.
 
-Neither the new floorplan nor the padding at 12 threads has been through a
-layout run. Two things in particular are untested: the power-stripe step
+(Written before the runs above.) Neither the new floorplan nor the padding at
+12 threads has been through a layout run. Two things in particular are untested: the power-stripe step
 (`odb_stripes.py`) with two memories that do not share their columns, and the
 typical-corner margin (1.8 ns before) with padded cells.
 
@@ -362,22 +412,21 @@ below, and by hand from Actions -> sweep -> Run workflow (names, `default` or
 the watchdog or runs out of time, and keeps the run's logs as an artifact named
 `sweep-<variant>`.
 
-The default set, from 26 December:
+The default set, from the evening of 26 December (all with timing-driven
+placement, like the checked-in layout):
 
 | variant | what it tries |
 |---|---|
-| `t16` | 16 threads with the settings as checked in (density 66) |
-| `t14` | 14 threads (density 64) |
-| `t16hold` | 16 threads; hold repair aims 0.05 ns above the check instead of 0.1. On 26 December that was 528 delay cells instead of 2,446, 32,000 um2 less, and the final hold slack was no worse. The final check does not change |
-| `nopad` | control: 12 threads without the free site beside each cell |
-| `stack` | control: 12 threads, padded, with the memories stacked as before |
-| `fast` | 12 threads; the timing repair is asked for 1.5 ns of spare time instead of none, to make up for wire estimates that come out light |
-| `td` | 12 threads; timing-driven placement |
+| `fast` | 12 threads; the timing repair is asked for 1.5 ns of spare time. Alone it gave +9.5 MHz; this is the two together |
+| `t14` | 14 threads |
+| `t16` | 16 threads, padded as the checked-in layout |
+| `t16dpl` | 16 threads; the free site beside each cell is added only when the cells are legalised, not while they are spread, to save wire |
+| `t16m3` | 16 threads; the global router may use 90 % of Metal3 instead of 80 % |
+| `t16lean` | 16 threads; padding at legalisation only, 90 % of Metal3, and hold repair aiming 0.05 ns above the check instead of 0.1 |
+| `t16nopad` | 16 threads with no padding at all |
 
-By hand only: `base` (the checked-in layout), `t16nopad`, `t16fast`, `fifo8`.
-The variants of 25 December that are gone: `t16fan` and `t16lean` changed a
-setting that has no effect, `t16m3` was worse in every number, `t16pad` is
-now what `t16` is.
+By hand only: `base`, the three controls of 26 December (`notd`, `nopad`,
+`stack`) and `fifo8`.
 
 To read a result: the summary's first line says passed or failed. "Planned
 across a memory" should say none; any net listed there will most likely end as

@@ -18,6 +18,11 @@
   "//": "area. 62 spreads the padded cells over nearly all of the room instead of packing one part.",
   "PL_TARGET_DENSITY_PCT": 62,
 
+  "//": "Timing-driven placement. On 26 December the same 12-thread layout with and without it:",
+  "//": "74.5 against 65.4 MHz at the typical corner, 2.93 against 3.16 m of wire, 32,182 against 33,144",
+  "//": "cells, and routed in half the time. Both passed.",
+  "PL_TIMING_DRIVEN": true,
+
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 16.6ns == 60MHz.",
   "CLOCK_PERIOD": 16.6,
@@ -38,8 +43,9 @@
   "//": "The layout is of the 12-thread build for now; the RTL's default, and every simulation unless",
   "//": "told otherwise, is 16. The two blocks the router could not finish in the 16-thread layout are",
   "//": "the ancestor matrix (threads squared) and the per-thread timers; at 12 they are 44 % and 25 %",
-  "//": "smaller. On 26 December the 16-thread layouts routed those blocks too (see docs/LAYOUT.md);",
-  "//": "this line stays until one build has been through every check, then the sweep decides.",
+  "//": "smaller. This build passed the flow, the precheck and the gate-level tests on 26 December.",
+  "//": "The 16-thread build needs a third more wire (4.2 m against 3.2 m) and has not routed with",
+  "//": "padded cells yet; the sweep keeps trying, and this line goes when it does.",
   "VERILOG_DEFINES": ["MOIRAI_NT=12"],
 
   "//": "Map for area, not speed: wire, not cell area, is what runs out first in this tile. Measured",
