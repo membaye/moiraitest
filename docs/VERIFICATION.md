@@ -104,9 +104,21 @@ The protocol tests run unchanged on the synthesized netlist with IHP's cell mode
 - `syn/synth.sh` maps to the IHP cells and runs OpenSTA at the slow corner. This is before layout, so without wire delay.
 - `tools/moasm.py -l` gives, for each program, the smallest latency at which it cannot be late when running alone. It also refuses a loop that never lets time pass.
 
+## 7. The compiler, against a Verilog simulator
+
+`tools/mosv.py` turns SystemVerilog into Moirai programs ([COMPILER.md](COMPILER.md)). Its check has the same shape as lockstep: two independent executions of one program, compared in full. `tools/svcheck.py` runs the source in Icarus Verilog and the compiled code in the reference model, on the same input waveforms and host bytes, and compares every output pin in every clock cycle and every host record with its time stamp.
+
+- `tools/svtest.py`: the four programs in `sv/` on eight stimuli (the autobaud race at four line speeds). All the same; 1.5 million cycles.
+- `tools/svfuzz.py`, 1,200 random programs in the last run (two seeds): **758 the same in every cycle, 0 mismatches.** 17 were set aside as ambiguous: they differed, and in each a thread had read a pin in the very cycle it changed, which Verilog leaves open. 425 were refused by the compiler, 210 for needing more than eight registers and 215 for giving a pin two levels in one instant (below). Compared: 8.1 million cycles, 51,791 host records, 42,110 words of compiled program.
+- The random programs found six things on the way, all in COMPILER.md: the chip keeps the lower of two levels written to a pin in one instant where Verilog keeps the last; a register delay is read before the instruction it rides on takes effect; an expression that overwrote a variable before reading it; the winner of a `join_any` carrying on in the wrong frame; a record written before the log was open (the test bench's own race); and a slip in the compiler's pin check itself.
+- Four deliberately wrong compilations of the UART are each caught.
+- `uart_from_systemverilog` in `test/test.py` runs the compiled UART on the RTL, both directions at once, against the same bit-level model as the hand-written program.
+
+Weak points: the random programs change their output pins rarely (2,956 changes in those 8.1 million cycles; the host records carry most of the comparison), they do not yet use tasks in forks or `join_none`, which only the examples cover, and a third of them are refused. CI runs `svtest` and 400 random programs on every push (`.github/workflows/sv.yaml`).
+
 ## What is not verified
 
-- No layout has completed, so nothing here is on the routed netlist, and there is no timing with real wires (docs/LAYOUT.md).
+- The layout that passes is the 12-thread build; the 16-thread build has not routed (docs/LAYOUT.md). Gate-level tests run at zero delay: timing is checked by static analysis only, and at the slow corner it does not make 60 MHz.
 - Nothing has run on an FPGA or against real parts.
 - There are no formal proofs yet. The small blocks (FIFO, trace pointers) are the candidates.
 - Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), but nothing predicts it ahead of time for a mix of programs.

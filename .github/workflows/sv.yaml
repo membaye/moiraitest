@@ -1,0 +1,15 @@
+# The SystemVerilog compiler (tools/mosv.py) against Icarus Verilog:
+# the programs in sv/, then random programs.  See docs/COMPILER.md.
+name: sv
+on: [push, workflow_dispatch]
+jobs:
+  sv:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: The programs in sv/
+        run: python3 tools/svtest.py
+      - name: Random programs
+        run: python3 tools/svfuzz.py 400 ${{ github.run_id }}

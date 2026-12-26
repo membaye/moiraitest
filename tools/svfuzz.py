@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""svfuzz: random SystemVerilog programs, compiled and compared with a simulator.
+
+    python3 tools/svfuzz.py [programs] [seed]
+
+Each program is written at random from the subset tools/mosv.py compiles,
+given random input waveforms and host bytes, and run twice: the source in
+Icarus Verilog, the compiled code in the reference model of the chip.  Every
+output pin in every cycle and every record sent to the host must agree
+(tools/svcheck.py).
+
+The generator keeps to programs whose behaviour Verilog defines: threads that
+run side by side own different pins, variables and host channels, and the
+branches of a join_any move in time steps that cannot coincide.  A run in
+which a thread reads a pin in the very cycle it changes is set aside as
+ambiguous if it differs.
+"""
+import os, random, sys, tempfile, json
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import svcheck, mosv, moasm, golden
+
+class Gen:
+    def __init__(s, R):
+        s.R = R; s.lines = []; s.ind = 2; s.nvar = 0
+        s.ins = ['a', 'b']; s.outs = [f'o{i}' for i in range(5)]
+        s.tasks = []
+    def w(s, text): s.lines.append('  ' * s.ind + text)
+    def var(s): s.nvar += 1; return f'v{s.nvar}'
+    def small(s): return s.R.choice([1, 2, 3, 5, 8, 13, 40, 100, 127])
+    def delay(s, own, step=1):
+        """A delay statement; with step > 1 every delay is a multiple of it."""
+        R = s.R; k = R.random()
+        if step > 1: return f'#{step * R.randint(1, 12)};'
+        if k < 0.55: return f'#{s.small()};'
+        if k < 0.75: return f'#{R.choice([128, 200, 521, 1042, 260, 781, 300])};'
+        if k < 0.9 and own['vars']: return f'#(({R.choice(own["vars"])} & {R.choice([7, 31, 255])}) + 1);'
+        return f'#{s.small()};'
+    def expr(s, own, depth=0):
+        R = s.R; vs = own['vars']
+        k = R.random()
+        if not vs or k < 0.25: return str(R.choice([0, 1, 2, 3, 7, 8, 255, 256, 511, 512, 1000, 0x5555, 0xffff, R.randrange(65536)]))
+        if k < 0.5 or depth > 1: return R.choice(vs)
+        if k < 0.6: return f'({s.expr(own, depth + 1)} {R.choice(["<<", ">>"])} {R.randint(0, 17)})'
+        if k < 0.65: return f'~{R.choice(vs)}'
+        if k < 0.7: return f'{R.choice(vs)}[{R.randint(8, 15)}:{R.randint(0, 7)}]'
+        return f'({s.expr(own, depth + 1)} {R.choice(["+", "-", "&", "|", "^"])} {s.expr(own, depth + 1)})'
+    def cond(s, own, pins=True):
+        R = s.R; vs = own['vars']; k = R.random()
+        if pins and k < 0.3: return R.choice(['', '!']) + R.choice(s.ins)
+        if not vs: return R.choice(s.ins) if pins else '1'
+        v = R.choice(vs)
+        if k < 0.5: return f'{v} {R.choice(["==", "!=", "<", ">=", ">", "<="])} {s.expr(own, 2)}'
+        if k < 0.6: return f'{v}[{R.choice([0, 15, R.randint(0, 15)])}]'
+        if k < 0.7: return f'{v} == 0'
+        if k < 0.85 and pins: return f'({s.cond(own, pins)}) {R.choice(["&&", "||"])} ({s.cond(own, pins)})'
+        return f'!({v} < {s.expr(own, 2)})'
+    def stmts(s, own, n, depth, step=1, waits=True):
+        for _ in range(n): s.stmt(own, depth, step, waits)
+    def stmt(s, own, depth, step=1, waits=True):
+        R = s.R; k = R.random(); vs = own['vars']; outs = own['outs']
+        if k < 0.16 and outs: s.w(f"{R.choice(outs)} = {R.choice(['0', '1', '1', '0', chr(39) + 'z', chr(49) + chr(39) + 'b0'])};")
+        elif k < 0.30: s.w(s.delay(own, step))
+        elif k < 0.40 and vs: s.w(f'{R.choice(vs)} = {s.expr(own)};')
+        elif k < 0.45 and vs and outs:
+            v = R.choice(vs); o = R.choice(outs)
+            if R.random() < 0.5: s.w(f'{o} = {v}[0]; {v} = {v} >> 1;')
+            else: s.w(f'{o} = {R.choice(["", "~"])}{v}[{R.choice([0, 15])}];')
+        elif k < 0.50 and vs and waits:
+            v = R.choice(vs); s.w(f'{v} = ' + (f'{{{R.choice(s.ins)}, {v}[15:1]}};' if R.random() < 0.5 else f'{{{v}[14:0], {R.choice(s.ins)}}};'))
+        elif k < 0.57 and waits: s.w(R.choice([f'@(posedge {R.choice(s.ins)});', f'@(negedge {R.choice(s.ins)});', f'@({R.choice(s.ins)});',
+                                                f'wait ({R.choice(s.ins)});', f'wait (!{R.choice(s.ins)});']))
+        elif k < 0.62 and own['ch'] is not None:
+            if R.random() < 0.5 and vs: s.w(f'if (!host_empty({own["ch"]})) host_get({own["ch"]}, {R.choice(vs)});') if False else s.w(f'host_put({own["ch"]}, {s.expr(own, 1) if R.random() < 0.3 else (R.choice(vs) if vs else "7")}' + R.choice(['', ' >> 8']) + ');')
+            else: s.w(R.choice([f'host_sig({R.randint(0, 15)});', f'host_put16({own["ch"]}, {R.choice(vs) if vs else 99});']))
+        elif k < 0.66 and own['get'] > 0 and vs: own['get'] -= 1; s.w(f'host_get({own["ch"]}, {R.choice(vs)});')
+        elif k < 0.76 and depth < 3:
+            s.w(f'if ({s.cond(own, waits)}) begin'); s.ind += 1; s.stmts(own, R.randint(1, 3), depth + 1, step, waits); s.ind -= 1
+            if R.random() < 0.5: s.w('end else begin'); s.ind += 1; s.stmts(own, R.randint(1, 3), depth + 1, step, waits); s.ind -= 1
+            s.w('end')
+        elif k < 0.86 and depth < 3:
+            n = R.choice([1, 2, 3, 4, 8, 9, 16, 32, 33, 40]) if R.random() < 0.8 or not vs else f'({R.choice(vs)} & {R.choice([3, 7, 15])})'
+            s.w(f'repeat ({n}) begin'); s.ind += 1
+            # short bodies exercise the chip's own loop counter
+            s.stmts(own, R.choice([1, 1, 2, 2, 3, 4]), depth + 1, step, waits); s.w(s.delay(own, step)); s.ind -= 1; s.w('end')
+        elif k < 0.90 and depth < 2 and vs:
+            v = R.choice(vs); s.w(f'{v} = {v} & {R.choice([3, 7, 15])};'); s.w(f'while ({v} != 0) begin'); s.ind += 1
+            inner = dict(own, vars=[x for x in vs if x != v])
+            s.stmts(inner, R.randint(1, 3), depth + 1, step, waits); s.w(f'{v} = {v} - 1; {s.delay(own, step)}'); s.ind -= 1; s.w('end')
+        elif k < 0.97 and depth < 2 and own['forks'] > 0 and len(outs) >= 2: s.fork(own, depth)
+        else: s.w(s.delay(own, step))
+    def split(s, own, n):
+        """Share out what a thread owns among n branches."""
+        R = s.R; outs = list(own['outs']); R.shuffle(outs); vs = list(own['vars']); R.shuffle(vs)
+        parts = [dict(outs=outs[i::n], vars=vs[i::n], ch=None, get=0, forks=0) for i in range(n)]
+        parts[0]['ch'] = own['ch']; parts[0]['get'] = own['get']; own['get'] = 0
+        return parts
+    def fork(s, own, depth):
+        R = s.R; own['forks'] -= 1; n = R.randint(2, 3); how = R.choice(['join', 'join', 'join_any', 'join_any'])
+        parts = s.split(own, n)
+        use_task = how and s.tasks and depth == 0 and own.get('top') and R.random() < 0.5 and own.get('ntop') == 1
+        s.w('fork')
+        s.ind += 1
+        for i, p in enumerate(parts):
+            # in a join_any every branch moves in steps of 16 from its own offset, so no two act in the same cycle
+            step = 16 if how == 'join_any' else 1
+            if use_task and how:
+                s.w(f'{R.choice(s.tasks)}({R.choice([3, 20, 100, 300, 1000])});') if False else None
+            s.w('begin'); s.ind += 1
+            if how == 'join_any': s.w(f'#{i + 1};')
+            s.stmts(p, R.randint(2, 5), depth + 1, step, waits=how != 'join_any')
+            if how == 'join_any': s.w(f'#{16 * R.randint(1, 30)};')
+            s.ind -= 1; s.w('end')
+        s.ind -= 1; s.w(how)
+        if how == 'join_any':
+            s.w('disable fork;')
+            s.w('#32;')                                # back to a whole step before the next join_any
+    def program(s):
+        R = s.R; nin = R.choice([1, 1, 2])
+        outs = list(s.outs); R.shuffle(outs)
+        nv = R.randint(2, 4); vs = [s.var() for _ in range(nv)]
+        own = [dict(outs=outs[i::nin], vars=vs[i::nin], ch=i, get=R.randint(0, 6), forks=R.choice([0, 1, 1, 2]), top=True, ntop=nin) for i in range(nin)]
+        body = []
+        for i in range(nin):
+            s.lines = []; s.ind = 2
+            s.stmts(own[i], R.randint(3, 9), 0)
+            if R.random() < 0.6:
+                s.w('forever begin'); s.ind += 1; s.stmts(own[i], R.randint(2, 6), 1); s.w(f'#{s.small()};'); s.ind -= 1; s.w('end')
+            body.append(s.lines)
+        ports = [f'(* pin = {8 + i} *) input logic {n}' for i, n in enumerate(s.ins)] + [f'(* pin = {i} *) output logic {n}' for i, n in enumerate(s.outs)]
+        t = ['module fuzz (' + ', '.join(ports) + ');', '  import moirai::*;',
+             '  logic [15:0] ' + ', '.join(f'{v} = {R.choice([0, 1, 255, 0x8000, R.randrange(65536)])}' for v in vs) + ';']
+        for b in body: t += ['  initial begin'] + b + ['  end']
+        return '\n'.join(t + ['endmodule']) + '\n', sum(o['get'] for o in own) + 8
+
+def stimulus(R, cycles, nbytes):
+    pins = {}
+    for n in ('a', 'b'):
+        ev = [(0, R.randint(0, 1))]; t = R.randint(1, 300); style = R.choice([40, 400, 3000])
+        while t < cycles: ev.append((t, 1 - ev[-1][1])); t += R.randint(1, style)
+        pins[n] = ev
+    return dict(cycles=cycles, pins=pins, host={str(c): [R.randrange(256) for _ in range(nbytes)] for c in range(2)})
+
+def main():
+    n = int(sys.argv[1]) if len(sys.argv) > 1 else 200
+    seed = sys.argv[2] if len(sys.argv) > 2 else '1'
+    d = tempfile.mkdtemp(prefix='svfuzz'); src = os.path.join(d, 'fuzz.sv')
+    tally = dict(same=0, ambiguous=0, refused=0, mismatch=0, livelock=0); refusals = {}; words = cyc = chg = recs = 0
+    for i in range(n):
+        R = random.Random(f'{seed}/{i}')
+        text, nb = Gen(R).program(); open(src, 'w').write(text)
+        stim = stimulus(R, R.choice([3000, 8000, 20000]), 12)
+        try: r = svcheck.check(src, stim, keep=d)
+        except mosv.SvError as e:
+            tally['refused'] += 1; k = str(e).split(': ', 1)[1][:40]; refusals[k] = refusals.get(k, 0) + 1; continue
+        except (golden.Livelock, moasm.AsmError) as e:
+            if isinstance(e, moasm.AsmError) and 'zero-time loop' not in str(e) and 'does not fit' not in str(e): raise
+            tally['livelock'] += 1; continue
+        words += r['words']; cyc += r['cycles']; chg += r['changes']; recs += r['puts']
+        if r['ok']: tally['same'] += 1
+        elif r['races']: tally['ambiguous'] += 1
+        else:
+            tally['mismatch'] += 1; keep = f'/tmp/svfuzz_{seed}_{i}'
+            os.makedirs(keep, exist_ok=True); open(keep + '/fuzz.sv', 'w').write(text); json.dump(stim, open(keep + '/stim.json', 'w'))
+            print(f'MISMATCH {seed}/{i}: {r["mismatch"]}   (kept in {keep})', flush=True)
+    print(f'{n} programs: {tally["same"]} the same in every cycle, {tally["ambiguous"]} set aside as ambiguous, '
+          f'{tally["refused"]} refused by the compiler, {tally["livelock"]} without a way for time to pass, {tally["mismatch"]} MISMATCHES')
+    print(f'compared: {cyc:,} cycles, {chg:,} output changes, {recs:,} host records, {words:,} words of program')
+    if refusals: print('refused: ' + '; '.join(f'{v} x {k}' for k, v in sorted(refusals.items(), key=lambda z: -z[1])))
+    sys.exit(1 if tally['mismatch'] else 0)
+
+if __name__ == '__main__': main()

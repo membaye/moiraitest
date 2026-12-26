@@ -29,6 +29,24 @@ Most programmable I/O engines get exact timing by giving every thread its own ha
 
 So while a thread stays within the latency, when it was issued cannot be seen at the pins. If it ever falls behind, a flag says so.
 
+## Verilog in, protocol out
+
+Since the instruction set is a testbench's, a testbench can be the program. `tools/mosv.py` compiles a subset of procedural SystemVerilog to Moirai, and the source stays an ordinary file a simulator runs:
+
+```systemverilog
+initial forever begin                              // UART receiver
+  wait (rx);
+  @(negedge rx);
+  #(BIT + BIT/2);
+  repeat (8) begin d = {rx, d[15:1]}; #BIT; end
+  if (rx) host_put(0, d >> 8);
+end
+```
+
+`fork ... join_any` followed by `disable fork` becomes `spin` and `usurp`; a task called in several branches runs in a frame per branch. The whole UART in `sv/uart.sv` compiles to the same 23 words as the hand-written one and passes the same test on the RTL.
+
+The compiler is checked the way the chip is: against something independent. The source runs in Icarus Verilog, the compiled program in the chip's reference model, and every output pin in every cycle has to agree, for the programs in `sv/` and for random programs. [docs/COMPILER.md](docs/COMPILER.md) has the subset and the places where the chip and Verilog differ.
+
 ## What "races" do for the system
 
 | Problem | Usual answer | Here |
@@ -75,16 +93,17 @@ Together they are 514 words, two more than the 512 the program memory holds, so 
 
 ## Status
 
-Only sim & synth so far
+Simulation, synthesis and layout. Nothing on silicon or an FPGA yet.
 
 | Check | Result |
 |---|---|
-| Protocols at the chip's pins (`test/`) | 17 tests, all passing: the programs above against independent models, three protocols at once, on-chip self-test, trace trigger, record and replay |
-| Gate level | all 17 pass on the synthesized netlist, zero delay |
+| Protocols at the chip's pins (`test/`) | 18 tests, all passing (one runs a program compiled from SystemVerilog): the programs above against independent models, three protocols at once, on-chip self-test, trace trigger, record and replay |
+| Gate level | the 17 protocol tests pass in CI on the netlist the layout flow produced (26 December), zero delay; the 18th was added after that run |
 | Lockstep with the reference model | 150,000 random programs in the last run, six seeds: 6.9 million instructions compared one by one, 83 million cycles of pins, 6.1 million trace records, no difference. A CI run on 25 December did find a difference, a real bug in how an ending thread wakes a joining parent; it is fixed and the test was rebuilt around what it had missed ([docs/VERIFICATION.md](docs/VERIFICATION.md)) |
 | Planted bugs, random (`tools/mutate.py`) | 28 of 40 caught by lockstep on 22 December. Of the 12 missed, 5 cannot change behaviour, 2 touch only a status flag or what happens after a late flag, 5 were gaps. Not rerun since the test was rebuilt |
 | Planted bugs, aimed at fork, cut, join and end (`tools/planted.py`) | 17 of 17 caught, each within 400 random programs |
 | Cells | 4,217 flip-flops and two 512x32 SRAMs. 453,330 um2 as the layout flow mapped it for area in its first run; 499,338 um2 mapped for speed by `syn/synth.sh` |
+| SystemVerilog compiler (`tools/mosv.py`) against Icarus Verilog | the four programs in `sv/` identical in every cycle; 1,200 random programs: 758 identical, 0 mismatches, 17 set aside as ambiguous in Verilog, 425 refused by the compiler ([docs/COMPILER.md](docs/COMPILER.md)) |
 | Layout | **The 12-thread build passes**: the layout flow with zero routing violations, LVS, the Tiny Tapeout precheck (DRC on the final GDS) and the 17 protocol tests on the flow's own gate-level netlist, all in CI on 26 December. The only red job is the 3D viewer, which needs GitHub Pages switched on for the repository. The 16-thread build has not routed with the final settings: it needs a third more wire and the tile has one horizontal routing layer. A sweep keeps trying 16 and 14. [docs/LAYOUT.md](docs/LAYOUT.md) has the measurements |
 | Speed, measured on the routed layout with extracted wires | 12 threads with timing-driven placement: 74.5 MHz at the typical corner (1.2 V, 25 C), 46.9 MHz at the slow corner (1.08 V, 125 C), 112 MHz at the fast one. So 60 MHz holds at typical conditions with 3.2 ns in hand and not at the slow corner. The limit is the execute stage, from the instruction register to the thread timers and the register file |
 
@@ -105,7 +124,9 @@ The reference model (`tools/golden.py`) is deliberately not a model of the pipel
 sh sim/build.sh && python3 tools/lockstep.py 6000 any-seed  # needs verilator
 cd test && pip install -r requirements.txt && make          # needs iverilog
 python3 tools/moasm.py fw/uart.s -l                         # listing and latency bound
+python3 tools/mosv.py sv/uart.sv                            # SystemVerilog to Moirai assembly
+python3 tools/svtest.py && python3 tools/svfuzz.py 300      # the compiler against Icarus Verilog
 sh syn/synth.sh                                             # needs yosys, OpenSTA and the IHP PDK
 ```
 
-[Instruction set](docs/ISA.md) · [Trace and data memory](docs/TRACE.md) · [Verification](docs/VERIFICATION.md) · [Host port](docs/info.md) · [Plan](PLAN.md)
+[Instruction set](docs/ISA.md) · [SystemVerilog compiler](docs/COMPILER.md) · [Trace and data memory](docs/TRACE.md) · [Verification](docs/VERIFICATION.md) · [Host port](docs/info.md) · [Plan](PLAN.md)

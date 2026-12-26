@@ -37,6 +37,17 @@ async def uart_full_duplex(dut):
     assert bytes(await c.recv(0, len(b))) == b; assert await c.flags() == 0x10
 
 @cocotb.test()
+async def uart_from_systemverilog(dut):
+    """The same test, with the program compiled from sv/uart.sv instead of written in assembly."""
+    c = Chip(dut); await c.start(); await c.load_sv('uart', BIT=26)
+    await c.go(0); await c.clk(100)
+    a, b = b'Lachesis measures', b'from Verilog'
+    t = cocotb.start_soon(uart_recv(c, lambda: c.uo & 1, len(a), 26)); await c.send(0, a)
+    await uart_send(c, 0, b, 26)
+    assert bytes(await t) == a
+    assert bytes(await c.recv(0, len(b))) == b; assert await c.flags() == 0x10
+
+@cocotb.test()
 async def spi_all_modes(dut):
     c = Chip(dut); await c.start(lat=11); R = random.Random(1)
     for mode, (A, B, IDLE) in enumerate([(0, 1, 0), (1, 0, 0), (1, 0, 1), (0, 1, 1)]):
