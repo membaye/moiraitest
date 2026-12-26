@@ -1,10 +1,45 @@
 # Layout: what the flow has told us so far
 
 Nothing here is a result on silicon. The 12-thread build passed the whole
-flow, the Tiny Tapeout precheck and the gate-level tests on 26 December; the
-16-thread build has not routed yet. This page records what each layout run
+flow, the Tiny Tapeout precheck and the gate-level tests on 26 December. A
+16-thread layout routed clean the same evening and missed 60 MHz at the
+typical corner by 0.12 ns. This page records what each layout run
 measured, what was changed because of it, and how to run the next experiment.
 The newest runs are first.
+
+## Runs 20 to 27, 26 December 21:00 UTC: sixteen threads routes
+
+Timing-driven placement as the checked-in setting (commit `0dd7de0`), and a
+sweep of seven ways to 14 and 16 threads.
+
+| run | threads | what differs from the checked-in layout | result | wire m | clock MHz typ / slow |
+|---|---|---|---|---|---|
+| `gds` | 12 | nothing | **passed** again: flow, precheck pending when this was written | 2.93 | 74.5 / 46.9 |
+| `fast` | 12 | 1.5 ns of spare time asked of the timing repair | **passed** | 2.97 | 74.7 / 47.3 |
+| `t14` | 14 | | failed: 17 nets planned across a memory, stopped at 1,542 | 3.62 | |
+| `t16` | 16 | | failed: 22 nets across a memory, stopped at 1,638 | 3.72 | |
+| `t16dpl` | 16 | padding only at legalisation | failed: 16 nets across a memory, stopped at 1,213 | 3.77 | |
+| `t16nopad` | 16 | no padding | failed: 16 nets across a memory, stopped at 1,329 | 3.66 | |
+| `t16lean` | 16 | padding only at legalisation, 90 % of Metal3 offered, hold repair aiming 0.05 ns above the check | **routed clean** in 14 passes, no overflow; the flow then failed its one timing check | 3.27 | 59.8 / 37.7 |
+| `t16m3` | 16 | 90 % of Metal3 offered | still running | | |
+
+- **Sixteen threads can be laid out.** `t16lean` ended with zero routing
+  violations and nothing planned across a memory. It missed 60 MHz at the
+  typical corner by 0.12 ns on one endpoint, which the flow counts as an
+  error, so there is no checked GDS of it yet. It has 434 hold cells where
+  the others have about 2,400, and 0.5 m less wire than `t16dpl`, which
+  differs from it only in the hold target and the Metal3 offer.
+- Asking the timing repair for spare time adds nothing on top of
+  timing-driven placement at 12 threads (74.7 against 74.5 MHz).
+- The report called `t16lean` "Passed": the flow reports a failed timing
+  check on the console only, not in its error log. `flow/report.py` now reads
+  it from the numbers.
+
+The next sweep keeps the `t16lean` recipe and tries to find it a few percent
+of speed: the wire capacitance the repair steps assume raised to what
+extraction measures (`LAYERS_RC`, by 35 % and by 50 %), spare time asked of
+the repair, both, and synthesis for speed instead of area. Fourteen threads
+with the same recipe runs alongside.
 
 ## Runs 12 to 19, 26 December 18:14 UTC: the first clean layout
 
@@ -412,20 +447,21 @@ below, and by hand from Actions -> sweep -> Run workflow (names, `default` or
 the watchdog or runs out of time, and keeps the run's logs as an artifact named
 `sweep-<variant>`.
 
-The default set, from the evening of 26 December (all with timing-driven
-placement, like the checked-in layout):
+The default set, from the night of 26 December. `t16lean` is 16 threads with
+padding only at legalisation, 90 % of Metal3 offered to the global router and
+hold repair aiming 0.05 ns above the check; the variants add to it:
 
 | variant | what it tries |
 |---|---|
-| `fast` | 12 threads; the timing repair is asked for 1.5 ns of spare time. Alone it gave +9.5 MHz; this is the two together |
-| `t14` | 14 threads |
-| `t16` | 16 threads, padded as the checked-in layout |
-| `t16dpl` | 16 threads; the free site beside each cell is added only when the cells are legalised, not while they are spread, to save wire |
-| `t16m3` | 16 threads; the global router may use 90 % of Metal3 instead of 80 % |
-| `t16lean` | 16 threads; padding at legalisation only, 90 % of Metal3, and hold repair aiming 0.05 ns above the check instead of 0.1 |
-| `t16nopad` | 16 threads with no padding at all |
+| `t16rc` | the wire capacitance the repair steps assume, raised by 35 % |
+| `t16rc5` | the same, raised by 50 % |
+| `t16fast` | 1.5 ns of spare time asked of the timing repair |
+| `t16rcfast` | 35 % more assumed capacitance and 0.5 ns of spare time |
+| `t16syn` | synthesis for speed (`DELAY 2`) instead of area |
+| `t14lean` | 14 threads with the `t16lean` settings |
+| `rc` | 12 threads as checked in, with 35 % more assumed capacitance |
 
-By hand only: `base`, the three controls of 26 December (`notd`, `nopad`,
+By hand only: `base`, `t16lean`, `fast`, the controls (`notd`, `nopad`,
 `stack`) and `fifo8`.
 
 To read a result: the summary's first line says passed or failed. "Planned

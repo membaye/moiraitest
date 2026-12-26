@@ -14,9 +14,9 @@ import json, os, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 V = json.load(open(os.path.join(here, 'variants.json')))
-# What the sweep runs on every push: the ways to more threads than the checked-in layout has,
-# and one attempt at a faster clock.
-DEFAULT = ['fast', 't14', 't16', 't16dpl', 't16m3', 't16lean', 't16nopad']
+# What the sweep runs on every push: the 16-thread layout that routes, with the ways to make it faster,
+# and 14 threads.
+DEFAULT = ['t16rc', 't16rc5', 't16fast', 't16rcfast', 't16syn', 't14lean', 'rc']
 
 
 def main(a):

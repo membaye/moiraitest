@@ -7,8 +7,8 @@ run-name: sweep ${{ inputs.variants || 'default' }}
 # only one that makes the real submission.
 #
 # It runs by itself whenever the design or the flow settings change, with the
-# default set in flow/variant.py (the ways to more threads than the checked-in
-# layout has, and an attempt at a faster clock).
+# default set in flow/variant.py (the 16-thread layout that routes, with the
+# ways to make it faster, and 14 threads).
 # To stop that, delete the "push:" block below.
 # By hand: Actions -> sweep -> Run workflow, with names, "default" or "all".
 

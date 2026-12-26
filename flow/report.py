@@ -305,6 +305,19 @@ def collect(run, full=True):
     r['errors'] = [l for l in err.split('\n') if l.strip()][-12:]
     # PSM-0069 is expected: the power-grid check runs before the step that connects the memories
     r['failed'] = [l.strip() for l in err.split('\n') if l.strip() and 'PSM-0069' not in l]
+    # the flow reports a timing check that failed as a deferred error on the console only: read it from the numbers
+    try: cfg = json.load(open(os.path.join(run, 'resolved.json')))
+    except (OSError, ValueError): cfg = {}
+    import fnmatch
+    since = r['metrics_since']
+    for kind, key in (('setup', 'SETUP_VIOLATION_CORNERS'), ('hold', 'HOLD_VIOLATION_CORNERS')):
+        pats = cfg.get(key) or cfg.get('TIMING_VIOLATION_CORNERS') or []
+        for k, v in sorted(r['metrics'].items()):
+            m = re.fullmatch(rf'timing__{kind}_vio__count__corner:(\S+)', k)
+            if m and isinstance(v, (int, float)) and v > 0 and (since.get(k, '').endswith('stapostpnr') or since.get(k) == 'final') and any(fnmatch.fnmatch(m[1], q) for q in pats):
+                ws = r['metrics'].get(f'timing__{kind}__ws__corner:{m[1]}')
+                msg = f'{kind} time missed at {m[1]} on {int(v)} endpoints (worst {ws:+.3f} ns)' if isinstance(ws, (int, float)) else f'{kind} time missed at {m[1]}'
+                if not any(kind in x.lower() and 'violation' in x.lower() for x in r['failed']): r['failed'].append(msg)
     r['clock_period'] = None
     try: r['clock_period'] = float(json.load(open(os.path.join(run, 'resolved.json')))['CLOCK_PERIOD'])
     except (OSError, ValueError, KeyError, TypeError): pass
