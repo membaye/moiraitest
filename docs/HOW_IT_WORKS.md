@@ -12,6 +12,8 @@ Contents: 1 the idea, 2 the program, 3 the instruction, 4 threads and frames,
 engine, 11 the memories, 12 the host port, 13 gates, 14 transistors, 15 the
 one line again, 16 the layout.
 
+![Block diagram of Moirai](img/architecture.svg)
+
 ## 1. The idea
 
 A hardware engineer who needs a protocol in a testbench writes something like
@@ -448,6 +450,8 @@ transistors and far more than five times the area.
    doing.
 
 ## 16. The layout
+
+![Floorplan, to scale](img/floorplan.svg)
 
 The chip is 1,724 x 711 um, eight by four Tiny Tapeout tiles. The two
 memories sit side by side on the bottom edge, pins upward, and the logic

@@ -6,6 +6,8 @@ stands gives 73.5 MHz at the typical corner (commit `24e3524`, 27 December).
 This page records what each layout run measured, what was changed because of
 it, and how to run the next experiment. The newest runs are first.
 
+![Floorplan, to scale](img/floorplan.svg)
+
 ## Runs 52 to 59, 27 December: one more line of RTL
 
 The late flag gained a term (anything 31 cycles behind raises it; see

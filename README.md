@@ -29,6 +29,8 @@ Most programmable I/O engines get exact timing by giving every thread its own ha
 
 So while a thread stays within the latency, when it was issued cannot be seen at the pins. If it ever falls behind (a pin write later than the latency, a read older than the history, or anything at all 31 cycles late), a flag says so, and the tests compare the chip with the ideal machine right up to that point.
 
+![Block diagram: host port, program memory and FIFOs; sixteen threads, a three-stage processor and four frames; the pin history, the output schedule and the pins; the trace and data memory](docs/img/architecture.svg)
+
 ## Verilog in, protocol out
 
 Since the instruction set is a testbench's, a testbench can be the program. `tools/mosv.py` compiles a subset of procedural SystemVerilog to Moirai, and the source stays an ordinary file a simulator runs:
@@ -100,7 +102,7 @@ The hand-written ones are 790 words together and the program memory holds 512, s
 
 ## Status
 
-Simulation, synthesis and layout. Nothing on silicon or an FPGA yet.
+Simulation, synthesis and layout. Nothing on silicon or an FPGA.
 
 | Check | Result |
 |---|---|
@@ -117,6 +119,8 @@ Simulation, synthesis and layout. Nothing on silicon or an FPGA yet.
 The reference model (`tools/golden.py`) is deliberately not a model of the pipeline. It is an ideal machine that runs every thread instantly. Agreement with it is the claim that scheduling is invisible. [docs/VERIFICATION.md](docs/VERIFICATION.md) has the method and what it found.
 
 **On area.** The two SRAMs take 13 % of the tile and the cells of the 16-thread build half of the rest once the layout flow has added its buffers. Signals have three routing layers and only one of them is horizontal, so wire, not cell area, is what runs out: the layout needs 3.3 m of it and uses more than half of every horizontal track there is. It routes when the global router is offered 90 % of that layer and not when it is offered 80 %. The thread count is a build option (9 to 16); 12 threads need 2.9 m. Both sizes pass every test.
+
+![Floorplan to scale: the two memories side by side on the bottom edge, standard cells in the rest](docs/img/floorplan.svg)
 
 ## Known limits
 

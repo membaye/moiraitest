@@ -4,13 +4,15 @@
 |---|---|---|
 | 22-26 Dec | **First layout.** Push, fix what the flow finds | GDS and precheck are green |
 | 27 Dec - 2 Jan | **Verilog in, protocol out.** Compile a subset of SystemVerilog testbench code (`fork`, `join_any`, `disable fork`, `@(posedge)`, `#`) to Moirai | The same `.sv` file gives the same waveform in Icarus and on the chip |
-| 27 Dec - 5 Jan | **Hardware.** FPGA run at 60 MHz against real parts | UART, SPI flash and an I2C sensor work |
+| 27 Dec - 5 Jan | ~~Hardware: FPGA run at 60 MHz against real parts~~ Dropped on 27 December: there is no FPGA board to run it on | - |
 | 27 Dec - 7 Jan | The last two named protocols, as firmware only: CAN with arbitration, SWD. **Done 27 Dec** (`fw/can.s`, `fw/swd.s`, tests `can_three_nodes`, `swd_host`) | Each passes an independent model with no RTL change |
 | **8 Jan** | **RTL freeze**, tagged | Layout green on the tag |
 | 9-13 Jan | Proofs: FIFO, trace pointers, "a killed thread never drives a pin again" | Run in CI |
 | 9-13 Jan | Host tools: trace viewer, replay with single-stepping | A recorded session can be stepped through from the command line |
 | 14-16 Jan | Write-up, waveforms, short video | Someone else can follow it cold |
 | 17 Jan | Submit, a day early | |
+
+Done on 27 December, fifteenth round: the name stays **Moirai**. Block diagrams of the architecture and of the floorplan (`tools/diagrams.py`, `docs/img/`). A draft of the competition write-up. The hold target of the layout raised to 0.1 ns (run in progress).
 
 Done on 27 December, fourteenth round: `main` moved to the RTL with the late-flag line (`24e3524`: layout, precheck, gate-level tests green; 73.5 / 45.5 / 112.0 MHz). One of its seven neighbouring layouts (`rc45`) failed with two routing errors, so from here every RTL change gets the full layout and sweep before `main`. **docs/HOW_IT_WORKS.md**: the chip from a line of a program down to the transistors of the cells and of the memory, with the kit's own netlists. **The execute stage was looked at for speed and left alone**: at the slow corner 1,891 register inputs miss 60 MHz, before layout the deepest paths run from the frame number through the frame's state to the CRC registers and from the program memory's output to its own address; that is the depth of the stage, not a path, and a fourth pipeline stage would be a different machine twelve days before the freeze. `tools/mutate.py` rerun: 33 of 40 (was 28 on 22 December). Open from it: lockstep does not compare the `edge lost` flag, is loose about the trace ring across a freeze and re-arm, and rarely writes a `pop` that waits and also joins.
 
@@ -43,7 +45,7 @@ Done on 22 December, second round: trace and data memory, replay, wide I/O, full
 1. **Speed.** 60 MHz is met at the typical corner (the conditions on the bench) with 1.9 ns in hand on `main` and 3.3 ns with the settings now checked in, and missed at the slow corner (42 to 47 MHz). Similar layouts differ by several MHz, so the margin is a sample, not a constant. Beyond flow settings, the gain is in the execute stage in RTL (decode ahead of the instruction register), pure retiming as far as the model is concerned. The demo board's clock is programmable, so a lower rate is always available. The write-up gives the measured numbers per corner.
 2. **The compiler is young.** The random tests cover tasks in forks, background branches, `$time` and bus pins, and run on the RTL as well; a quarter of the random programs are refused for want of registers. All five example programs run on the RTL. Only the I2C example has a device that answers.
 2a. **The time budget is easy to break.** About a dozen instructions fit in one instant across all threads. The checker reports an overrun for a given run; nothing proves a program free of one. (`fw/i2c.s` used to leave the unsent bytes of a refused write in the queue; it now takes them off, as `sv/i2c.sv` does.)
-3. **Nothing has run on hardware.** No FPGA build yet.
+3. **Nothing has run on hardware, and nothing will before the deadline.** There is no FPGA board. The evidence is simulation, the gate-level netlist and static timing.
 4. **The compiler slips.** The assembler already covers every program, so the entry stands without it.
 
 ## Test gaps to close
