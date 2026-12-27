@@ -67,12 +67,14 @@ async def systemverilog_programs(dut):
     c.hooks = [dev]
     await c.send(0, [5] + tx); r = await c.recv(0, 5); await c.clk(80)
     assert got == tx and r == reply, (got, tx, r, reply); c.hooks = []
+    assert (await c.flags()) & 0xE0 == 0
     # pulse widths on ui[0], reported as 16-bit words, while uio[0] blinks
     await c.kill(); c.set_ui(0, 0); await c.load_sv('width'); await c.go(0); await c.clk(40)
     widths = [3, 17, 250, 1, 96]; led = set()
     c.hooks = [lambda: led.add(c.chip & 1)]
     for w in widths: c.set_ui(0, 1); await c.clk(w); c.set_ui(0, 0); await c.clk(31)
     assert await c.recv(0, len(widths), words=True) == widths and led == {0, 1}; c.hooks = []
+    assert (await c.flags()) & 0xE0 == 0
     # four receivers race for the line's speed; the winner reports its bit time and carries on receiving
     text = b'Clotho spins, Lachesis measures'; T = [960, 480, 160, 80]
     for k in (2, 3):
@@ -82,6 +84,7 @@ async def systemverilog_programs(dut):
         assert c.qw[1] == [T[k]], (k, c.qw[1]); del c.qw[1][:]
         got = bytes(c.q[0]); del c.q[0][:]
         assert text[:12].endswith(got) and len(got) >= 6, (k, got)
+        assert (await c.flags()) & 0xE0 == 0
 
 @cocotb.test()
 async def spi_all_modes(dut):
@@ -163,6 +166,14 @@ async def i2c_target(dut):
 @cocotb.test()
 async def i2c_controller(dut):
     """Against an EEPROM-like device model that stretches the clock."""
+    await i2c_controller_body(dut, False)
+
+@cocotb.test()
+async def i2c_from_systemverilog(dut):
+    """The same test, with the controller compiled from sv/i2c.sv."""
+    await i2c_controller_body(dut, True)
+
+async def i2c_controller_body(dut, sv):
     c = Chip(dut); await c.start(od=3, lat=15)
     s = dict(scl=1, sda=1, on=False, n=0, sh=0, st='idle', mem=[], rd=[0x3C, 0x81], hold=0, hang=False, addr=None, out=None)
     def dev():
@@ -193,10 +204,13 @@ async def i2c_controller(dut):
             if s['st'] == 'read' and s['n'] < 8:
                 if s['n'] == 0: s['out'] = s['rd'].pop(0)
                 c.drive(1, None if s['out'] >> (7 - s['n']) & 1 else 0)
-    c.hooks = [dev]; L = await c.load('i2c', Q=24, LIMIT=9000); await c.go(L['ctrl']); await c.clk(50)
+    c.hooks = [dev]
+    if sv: await c.load_sv('i2c', Q=24, LIMIT=9000); L = dict(ctrl=0)
+    else: L = await c.load('i2c', Q=24, LIMIT=9000)
+    await c.go(L['ctrl']); await c.clk(50)
     await c.send(0, [3, 0xA0, 0x12, 0xEF]); assert await c.recv(0, 1) == [0]; assert s['mem'] == [0x12, 0xEF]
     await c.send(0, [3, 0xA1]); assert await c.recv(0, 3) == [0x3C, 0x81, 0]
-    await c.send(0, [2, 0x42]); assert await c.recv(0, 1) == [1]            # nobody home
+    await c.send(0, [2, 0x42] + [0x99] * sv); assert await c.recv(0, 1) == [1]   # nobody home (the compiled one takes the unsent byte off the queue)
     s['hang'] = True                                                        # clock held low for good
     await c.kill(); await c.go(L['ctrl']); await c.clk(50)
     await c.send(0, [2, 0xA0, 0x55]); assert await c.recv(0, 1) == [2]

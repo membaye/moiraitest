@@ -67,8 +67,9 @@ class Chip:
     async def load_sv(s, name, at=0, **params):
         """Compile sv/NAME.sv with tools/mosv.py and load it.  It starts at its first word."""
         import mosv
-        with open(f'{FW}/../sv/{name}.sv') as f: asm, _ = mosv.compile_sv(f.read(), params)
+        with open(f'{FW}/../sv/{name}.sv') as f: asm, m = mosv.compile_sv(f.read(), params)
         p = Asm(asm, origin=at)
+        if m['od_mask']: await s.wr(2, [m['od_mask']])                     # pins the source marks open_drain
         await s.wr(8, [at >> 8, at & 255] + [b for w in p.words for b in w.to_bytes(4, 'big')])
         return p.labels
     async def go(s, pc, frame=0): await s.wr(4, [frame << 1 | pc >> 8, pc & 255])

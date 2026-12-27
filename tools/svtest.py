@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import svcheck
 SV = os.path.join(HERE, '..', 'sv')
+RTL = os.path.exists(os.path.join(HERE, '..', 'sim', 'obj', 'sys_tb'))      # sh sim/build.sh: then the RTL runs each program too
 
 def uart_stream(data, bit, t0=700, gap=1500):
     """Pin changes of 8N1 frames, one clock cycle per unit."""
@@ -17,6 +18,43 @@ def uart_stream(data, bit, t0=700, gap=1500):
         for b in [0] + [byte >> i & 1 for i in range(8)] + [1]: ev.append((t, b)); t += bit
         t += gap
     return ev, t
+
+class I2CTarget:
+    """A memory at address 0x50 that holds the clock low for a while after every byte.  Called once a cycle with
+    the bus as it was the cycle before; returns the levels it drives (1 = released)."""
+    def __init__(s, read, hold=90, hang_after=None):
+        s.scl = s.sda = 1; s.st = 'idle'; s.n = s.sh = 0; s.mem = []; s.rd = list(read); s.hold = 0; s.hold_len = hold
+        s.addr = None; s.out = 0; s.drv = dict(scl=1, sda=1); s.bytes = 0; s.hang_after = hang_after
+    def __call__(s, T, bus):
+        scl, sda = bus['scl'], bus['sda']; p, q = s.scl, s.sda; s.scl, s.sda = scl, sda
+        if s.hold:
+            s.hold -= 1
+            if not s.hold: s.drv['scl'] = 1
+        if scl and p and sda != q:
+            if sda: s.st = 'idle'; s.drv['sda'] = 1
+            else: s.st = 'addr'; s.n = s.sh = 0
+            return s.drv
+        if s.st in ('idle', 'end'): return s.drv
+        if scl and not p:
+            if s.n < 8: s.sh = s.sh << 1 & 255 | sda
+            elif s.st == 'read' and sda: s.st = 'end'
+            s.n += 1
+        if p and not scl:
+            if s.n == 8:
+                ok = False
+                if s.st == 'addr': s.addr = s.sh; ok = s.sh >> 1 == 0x50
+                elif s.st == 'write': s.mem.append(s.sh); ok = True
+                s.drv['sda'] = 0 if ok else 1
+                if s.st == 'addr' and not ok: s.st = 'end'
+                s.bytes += 1; s.drv['scl'] = 0
+                s.hold = 10 ** 9 if s.hang_after is not None and s.bytes > s.hang_after else s.hold_len
+            elif s.n == 9:
+                s.n = 0; s.drv['sda'] = 1
+                if s.st == 'addr': s.st = 'read' if s.addr & 1 else 'write'
+            if s.st == 'read' and s.n < 8:
+                if s.n == 0: s.out = s.rd.pop(0) if s.rd else 0xff
+                s.drv['sda'] = s.out >> (7 - s.n) & 1
+        return s.drv
 
 def cases():
     R = random.Random(2026)
@@ -33,12 +71,18 @@ def cases():
     for bit, name in ((523, '115200'), (1045, '57600'), (3120, '19200'), (6260, '9600')):
         ev, t = uart_stream([R.randrange(256) for _ in range(10)], bit, gap=bit * 3)
         yield 'autobaud', f'a line at {name} baud', dict(cycles=t + 2000, pins={'rx': ev})
+    # a write, a read, an address nobody answers, then a target that never lets go of the clock
+    yield 'i2c', 'write, read, no answer', dict(cycles=52000, host={'0': [3, 0xa0, 0x12, 0xef, 3, 0xa1, 2, 0x42, 0x99, 2, 0xa0, 0x77]}), I2CTarget([0x3c, 0x81])
+    yield 'i2c', 'the clock held low', dict(cycles=75000, host={'0': [3, 0xa0, 0x55, 0x66]}), I2CTarget([], hang_after=1)
 
 def main():
     bad = 0
-    for name, what, stim in cases():
-        r = svcheck.check(os.path.join(SV, name + '.sv'), stim)
+    for name, what, stim, *dev in cases():
+        r = svcheck.check(os.path.join(SV, name + '.sv'), stim, device=dev[0] if dev else None, rtl=RTL)
+        if dev and name == 'i2c' and not dev[0].hang_after and dev[0].mem != [0x12, 0xef, 0x77]:
+            r['ok'] = False; r['mismatch'] = f'the target was written {dev[0].mem}'; r['races'] = 0
         verdict = 'same' if r['ok'] else ('AMBIGUOUS: ' if r['races'] else 'MISMATCH: ') + r['mismatch']
+        if RTL and r['ok']: verdict += f"; RTL too (to cycle {r['rtl']['end']:,}, longest lag {r['rtl']['lag']}, estimated {r['lag']})"
         print(f"{name:<9} {what:<22} {r['words']:>3} words  {r['cycles']:>7,} cycles  {r['changes']:>4} pin changes  {r['puts']:>3} host records  {verdict}")
         bad += not r['ok']
     sys.exit(1 if bad else 0)

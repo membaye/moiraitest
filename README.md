@@ -43,9 +43,9 @@ initial forever begin                              // UART receiver
 end
 ```
 
-`fork ... join_any` followed by `disable fork` becomes `spin` and `usurp`; a task called in several branches runs in a frame per branch. The whole UART in `sv/uart.sv` compiles to the same 23 words as the hand-written one and passes the same test on the RTL.
+`fork ... join_any` followed by `disable fork` becomes `spin` and `usurp`; a task called in several branches runs in a frame per branch; a pin that is driven and read is two ports with one number. The whole UART in `sv/uart.sv` compiles to the same 23 words as the hand-written one and passes the same test on the RTL. `sv/i2c.sv` is an I2C controller with clock stretching and a time limit, the limit written as a `fork ... join_any` between the transfer and a delay.
 
-The compiler is checked the way the chip is: against something independent. The source runs in Icarus Verilog, the compiled program in the chip's reference model, and every output pin in every cycle has to agree, for the programs in `sv/` and for random programs. [docs/COMPILER.md](docs/COMPILER.md) has the subset and the places where the chip and Verilog differ.
+The compiler is checked the way the chip is: against something independent. The source runs in Icarus Verilog, the compiled program in the chip's reference model and on the RTL, and all three have to agree on every output pin in every cycle, for the programs in `sv/` and for random programs. The RTL run also says whether the chip has time for the program: a simulator does any amount of work in an instant, the chip about a dozen instructions. [docs/COMPILER.md](docs/COMPILER.md) has the subset and the places where the chip and Verilog differ.
 
 ## What "races" do for the system
 
@@ -97,15 +97,15 @@ Simulation, synthesis and layout. Nothing on silicon or an FPGA yet.
 
 | Check | Result |
 |---|---|
-| Protocols at the chip's pins (`test/`) | 19 tests, all passing (two run programs compiled from SystemVerilog): the programs above against independent models, three protocols at once, on-chip self-test, trace trigger, record and replay |
-| Gate level | the protocol tests pass in CI on the netlist the layout flow produced, zero delay (18 of 18 on the 16-thread layout, 27 December; the 19th was added after that run) |
+| Protocols at the chip's pins (`test/`) | 20 tests, all passing (three run programs compiled from SystemVerilog): the programs above against independent models, three protocols at once, on-chip self-test, trace trigger, record and replay |
+| Gate level | the protocol tests pass in CI on the netlist the layout flow produced, zero delay (18 of 18 on the 16-thread layout, 27 December; two tests were added after that run) |
 | Lockstep with the reference model | 150,000 random programs in the last run, six seeds: 6.9 million instructions compared one by one, 83 million cycles of pins, 6.1 million trace records, no difference. A CI run on 25 December did find a difference, a real bug in how an ending thread wakes a joining parent; it is fixed and the test was rebuilt around what it had missed ([docs/VERIFICATION.md](docs/VERIFICATION.md)) |
 | Planted bugs, random (`tools/mutate.py`) | 28 of 40 caught by lockstep on 22 December. Of the 12 missed, 5 cannot change behaviour, 2 touch only a status flag or what happens after a late flag, 5 were gaps. Not rerun since the test was rebuilt |
 | Planted bugs, aimed at fork, cut, join and end (`tools/planted.py`) | 17 of 17 caught, each within 400 random programs |
 | Cells | 4,217 flip-flops and two 512x32 SRAMs. 453,330 um2 as the layout flow mapped it for area in its first run; 499,338 um2 mapped for speed by `syn/synth.sh` |
-| SystemVerilog compiler (`tools/mosv.py`) against Icarus Verilog | the four programs in `sv/` identical in every cycle; 1,200 random programs (forks, tasks in frames, background branches): 738 identical, 0 mismatches, 41 set aside as ambiguous in Verilog, 421 refused by the compiler ([docs/COMPILER.md](docs/COMPILER.md)) |
+| SystemVerilog compiler (`tools/mosv.py`): the source in Icarus Verilog, the compiled code in the model and on the RTL | the five programs in `sv/` identical in every cycle in all three; 2,000 random programs (forks, tasks in frames, background branches, bus pins): 951 identical in all three, 0 mismatches, 431 identical but more work in one instant than the chip has time for (and reported so), 59 set aside as ambiguous in Verilog, 559 refused by the compiler ([docs/COMPILER.md](docs/COMPILER.md)) |
 | Layout | **The full 16-thread build passes every check in CI** (27 December, commit `2ffdfeb`): the layout flow with zero routing violations, LVS, antenna, hold at all three corners and setup at the typical one; the Tiny Tapeout precheck (DRC on the final GDS); and the 18 protocol tests on the flow's own gate-level netlist. Eleven 16-thread layouts with varied settings have routed clean since. [docs/LAYOUT.md](docs/LAYOUT.md) has every run |
-| Speed, measured on routed layouts with extracted wires | 16 threads, commit `2ffdfeb`: 68.0 MHz at the typical corner (1.2 V, 25 C), 42.1 MHz at the slow corner (1.08 V, 125 C), 106 MHz at the fast one. The settings checked in since reached 75.1 / 46.6 / 115 as a sweep run and are going through the checks. So 60 MHz holds at typical conditions with margin and not at the slow corner. The limit is the execute stage, from the instruction register to the thread timers and the register file |
+| Speed, measured on routed layouts with extracted wires | 16 threads, the checked-in settings (commit `a69437e`): 75.1 MHz at the typical corner (1.2 V, 25 C), 46.6 MHz at the slow corner (1.08 V, 125 C), 115 MHz at the fast one. Seven layouts with one setting changed each gave 71 to 76 MHz typical. So 60 MHz holds at typical conditions with margin and not at the slow corner. The limit is the execute stage, from the instruction register to the thread timers and the register file |
 
 The reference model (`tools/golden.py`) is deliberately not a model of the pipeline. It is an ideal machine that runs every thread instantly. Agreement with it is the claim that scheduling is invisible. [docs/VERIFICATION.md](docs/VERIFICATION.md) has the method and what it found.
 
@@ -125,7 +125,7 @@ sh sim/build.sh && python3 tools/lockstep.py 6000 any-seed  # needs verilator
 cd test && pip install -r requirements.txt && make          # needs iverilog
 python3 tools/moasm.py fw/uart.s -l                         # listing and latency bound
 python3 tools/mosv.py sv/uart.sv                            # SystemVerilog to Moirai assembly
-python3 tools/svtest.py && python3 tools/svfuzz.py 300      # the compiler against Icarus Verilog
+python3 tools/svtest.py && python3 tools/svfuzz.py 300      # the compiler: Icarus Verilog, the model, and the RTL if sim/ is built
 sh syn/synth.sh                                             # needs yosys, OpenSTA and the IHP PDK
 ```
 

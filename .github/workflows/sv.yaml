@@ -1,5 +1,7 @@
-# The SystemVerilog compiler (tools/mosv.py) against Icarus Verilog:
-# the programs in sv/, then random programs.  See docs/COMPILER.md.
+# The SystemVerilog compiler (tools/mosv.py), three ways: each program's source in
+# Icarus Verilog, its compiled code in the reference model, and the compiled code
+# on the RTL (Verilator).  The programs in sv/, then random programs.
+# See docs/COMPILER.md.
 name: sv
 on: [push, workflow_dispatch]
 jobs:
@@ -7,9 +9,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: Install Icarus Verilog
-        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Install Icarus Verilog and Verilator
+        run: sudo apt-get update && sudo apt-get install -y iverilog verilator
+      - name: Build the RTL simulation
+        run: sh sim/build.sh
       - name: The programs in sv/
         run: python3 tools/svtest.py
       - name: Random programs
-        run: python3 tools/svfuzz.py 400 ${{ github.run_id }}
+        run: python3 tools/svfuzz.py 600 ${{ github.run_id }}

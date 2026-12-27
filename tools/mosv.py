@@ -26,6 +26,7 @@ docs/COMPILER.md has the whole subset and what it leaves out.
 import re, sys, argparse, os
 
 class SvError(Exception): pass
+SIZED = {}          # sized number literals of the source, by object: (the node, its width)
 
 # ---------------------------------------------------------------- tokens
 TOK = re.compile(r"""
@@ -90,16 +91,17 @@ class Parser:
         while s.peek() != 'module':
             if s.kind() == 'eof': s.err('no module found')
             s.next()
-        s.eat('module'); m = dict(name=s.ident(), ports=[], params={}, vars=[], initials=[], tasks={})
+        s.eat('module'); m = dict(name=s.ident(), ports=[], params={}, vars=[], initials=[], tasks={}, od=set())
         if s.opt('('):
             d = None
             while not s.opt(')'):
-                pin = None
+                pin = None; od = False
                 if s.kind() == 'attr':
-                    a = re.search(r'pin\s*=\s*(\d+)', s.next())
+                    at = s.next(); a = re.search(r'pin\s*=\s*(\d+)', at); od = bool(re.search(r'\bopen_drain\b', at))
                     if a: pin = int(a[1])
                 if s.peek() in ('input', 'output', 'inout'): d = s.next()
                 s.typ(); n = s.ident(); m['ports'].append((n, d, pin, s.line())); s.opt(',')
+                if od: m['od'].add(n)
         s.eat(';')
         while not s.opt('endmodule'):
             if s.kind() == 'eof': s.err('endmodule missing')
@@ -210,7 +212,10 @@ class Parser:
             parts = [s.expr()]
             while s.opt(','): parts.append(s.expr())
             s.eat('}'); return ('cat', parts)
-        if s.kind() == 'num': return ('num', number(s.next()))
+        if s.kind() == 'num':
+            tok = s.next(); e = ('num', number(tok)); size = tok.split("'")[0].strip() if "'" in tok else ''
+            if size.isdigit(): SIZED[id(e)] = (e, int(size))                  # 16'd5 is 16 bits wide; 5 and 'd5 are 32
+            return e
         if s.kind() == 'str': return ('str', s.next())
         if s.kind() == 'id':
             n = s.next()
@@ -244,7 +249,14 @@ class Compiler:
         for n, d, pin, ln in m['ports']:
             if pin is None: raise SvError(f'line {ln}: port {n} needs a pin number: (* pin = N *)')
             if not 0 <= pin < 32: raise SvError(f'line {ln}: pin {pin} is outside 0..31')
+            if d == 'inout': raise SvError(f'line {ln}: {n}: for a pin that is both driven and read, give the pin two ports, '
+                                           f'an output and an input with the same pin number (see docs/COMPILER.md)')
+            if d == 'output' and any(q == pin and e == 'output' for q, e in s.pins.values()):
+                raise SvError(f'line {ln}: pin {pin} already has an output port')
+            if n in m['od'] and d != 'output': raise SvError(f'line {ln}: open_drain goes on the output port of a pin')
             s.pins[n] = (pin, d)
+        m['od_mask'] = sum(1 << s.pins[n][0] for n in m['od'])
+        if m['od_mask'] >> 8: raise SvError('open_drain is for pins 0 to 7')
         s.params = {}
         for n, e in m['params'].items(): s.params[n] = (params or {}).get(n, s.const(e, need=True)) if n in (params or {}) else s.const(e, need=True)
         for n in (params or {}):
@@ -313,12 +325,89 @@ class Compiler:
     def pin(s, n, ln, want=None):
         if n not in s.pins: s.err(ln, f'{n} is not a port')
         return n
+    def rpin(s, n, ln):
+        """A pin that is read.  Reading an output port would give the pin as it was LAT cycles ago, not the variable."""
+        if s.pins[n][1] == 'output':
+            s.err(ln, f'{n} is an output port and cannot be read; to read the pin, add an input port with the same pin number')
+        return n
     def var(s, n, ln):
         if n not in s.vars: s.err(ln, f'{n} is not a variable' + (' (a port cannot be used as a number here)' if n in s.pins else ''))
         return s.vars[n]
 
+    # ---- how wide Verilog works an expression out
+    # The chip has 16 bits.  Verilog works an expression out as wide as its widest part, and a plain number is 32 bits
+    # wide: in  v = (v + 1) >> 1  the carry out of bit 15 comes back in, and  v + 1 == 0  is never true.  Where bits
+    # above 15 could reach the result, the compiler refuses and says how to write it so both agree.
+    def width(s, e):
+        k = e[0]
+        if k == 'num': return SIZED[id(e)][1] if id(e) in SIZED and SIZED[id(e)][0] is e else 32
+        if k == 'id': return 1 if e[1] in s.pins else 16 if e[1] in s.vars else 32
+        if k == 'sys': return 64
+        if k == 'sel':
+            hi, lo = s.const(e[2]), s.const(e[3]); return hi - lo + 1 if isinstance(hi, int) and isinstance(lo, int) else 16
+        if k == 'cat': return sum(s.width(x) for x in e[1])
+        if k == 'un': return 1 if e[1] == '!' else s.width(e[2])
+        if k == 'bin':
+            if e[1] in ('==', '!=', '<', '<=', '>', '>=', '&&', '||'): return 1
+            if e[1] in ('<<', '>>'): return s.width(e[2])
+            return max(s.width(e[2]), s.width(e[3]))
+        return 1
+    def bound(s, e):
+        """The largest value e can have when worked out without a width limit; None if it can go below zero."""
+        c = s.const(e)
+        if isinstance(c, int): return c if c >= 0 else None
+        k = e[0]
+        if k == 'id': return 1 if e[1] in s.pins else 0xffff
+        if k == 'sel' or k == 'cat': return (1 << min(s.width(e), 64)) - 1
+        if k == 'un': return 1 if e[1] == '!' else None
+        if k == 'bin':
+            o = e[1]
+            if o in ('==', '!=', '<', '<=', '>', '>=', '&&', '||'): return 1
+            a, b = s.bound(e[2]), s.bound(e[3])
+            if o == '&': return min(x for x in (a, b) if x is not None) if (a is not None or b is not None) else None
+            if a is None or b is None and o not in ('<<', '>>'): return None
+            if o == '+': return a + b
+            if o == '*': return a * b
+            if o == '/': return a
+            if o in ('|', '^'): return (1 << max(a.bit_length(), b.bit_length())) - 1
+            n = s.const(e[3])
+            if o == '<<': return a << (n if isinstance(n, int) and 0 <= n < 64 else 15)
+            if o == '>>': return a >> n if isinstance(n, int) and n >= 0 else a
+        return None if k == 'sys' or k == 'bin' else 1
+    def spills(s, e):
+        b = s.bound(e); return b is None or b > 0xffff
+    def fits(s, e, ln, ctx=None, truth=False, span=False):
+        """Refuse e if Verilog's wider arithmetic could give another answer than 16 bits do.  ctx: the width Verilog
+        uses here (None: e's own).  truth: e is tested for being nonzero.  span: e is a delay or a count; there only
+        going below zero is refused (a sum that passes 65535 wraps on the chip: COMPILER.md says so)."""
+        if not isinstance(e, tuple) or isinstance(s.const(e), int) or s.const(e) == 'z': return
+        def no(what):
+            s.err(ln, f'{what}: Verilog works this out in more than 16 bits (a plain number is 32 bits wide, $time 64) and the chip in 16. '
+                      "Give the numbers a size (16'd1), or put the part in a variable first")
+        w = max(ctx or 0, s.width(e)); k = e[0]
+        if truth and w > 16 and s.spills(e): no('a test of a value that can pass 65535 or go below zero')
+        if span and w > 16 and s.bound(e) is None: no('a delay or count that can go below zero')
+        if k == 'un':
+            if e[1] == '!': return s.fits(e[2], ln, truth=True)
+            return s.fits(e[2], ln, w)
+        if k == 'cat':
+            for x in e[1]: s.fits(x, ln)
+            return
+        if k != 'bin': return
+        o, a, b = e[1], e[2], e[3]
+        if o in ('&&', '||'): s.fits(a, ln, truth=True); return s.fits(b, ln, truth=True)
+        if o in ('==', '!=', '<', '<=', '>', '>='):
+            cw = max(s.width(a), s.width(b))
+            if cw > 16 and (s.spills(a) or s.spills(b)): no('a comparison with a value that can pass 65535 or go below zero')
+            s.fits(a, ln, cw); return s.fits(b, ln, cw)
+        if o in ('>>', '/'):
+            if w > 16 and s.spills(a): no(f'{o} of a value that can pass 65535 or go below zero')
+            s.fits(a, ln, w); return s.fits(b, ln, truth=o == '>>')
+        if o == '<<': s.fits(a, ln, w); return s.fits(b, ln, truth=True)
+        s.fits(a, ln, w); s.fits(b, ln, w)
+
     # ---- emitting
-    def emit(s, text, ln=0): s.code.append(Ins(text, ln)); return s.code[-1]
+    def emit(s, text, ln=0): s.code.append(Ins(text, ln)); s.code[-1].sess = s.session; return s.code[-1]
     def lab(s, name): s.code.append(name)
     def last(s): return s.code[-1] if s.code and isinstance(s.code[-1], Ins) else None
     def advance(s, adv, ln, regs=()):
@@ -360,7 +449,8 @@ class Compiler:
             s.pool[best] = s.take(f'the delay {best}', 0, keep=True)
             todo = [d for d in todo if d not in {f(best) for _, f in s.FORMS}]
     def load_pool(s):
-        for k, r in s.pool.items(): s.emit(f'ldi {r}, {k}')
+        s.sess[s.session]['loads'] = True
+        for k, r in s.pool.items(): s.emit(f'ldi {r}, {k}').pool = r
     def delay(s, e, ln):
         c = s.const(e)
         if c is not None:
@@ -405,7 +495,7 @@ class Compiler:
         k = e[0]
         if k == 'id':
             if e[1] in s.pins:                                   # a pin as a number: 0 or 1
-                p = s.pin(e[1], ln); l = s.label()
+                p = s.rpin(s.pin(e[1], ln), ln); l = s.label()
                 s.emit(f'ldi {dst}, 0', ln); s.emit(f'jlo {p}, {l}', ln); s.emit(f'ldi {dst}, 1', ln); s.lab(l); return
             src = s.var(e[1], ln)
             if src != dst: s.emit(f'mov {dst}, {src}', ln)
@@ -424,7 +514,7 @@ class Compiler:
         if k == 'cat':                                           # {pin, v[15:1]} and {v[14:0], pin}: a bit shifted in
             sh = s.shift_in(e)
             if not sh: s.err(ln, 'the only concatenations compiled are {pin, v[15:1]} and {v[14:0], pin}')
-            p, v, msb = sh; src = s.var(v, ln)
+            p, v, msb = sh; src = s.var(v, ln); s.rpin(p, ln)
             if src != dst: s.emit(f'mov {dst}, {src}', ln)
             return s.emit(f'in {p}, {dst}' + (', msb' if msb else ''), ln)
         if k == 'un':
@@ -487,7 +577,7 @@ class Compiler:
         if k == 'bin' and e[1] == '||':
             if yes: s.cond(e[2], yes, None, ln); return s.cond(e[3], yes, no, ln)
             skip = s.label(); s.cond(e[2], skip, None, ln); s.cond(e[3], None, no, ln); return s.lab(skip)
-        if k == 'id' and e[1] in s.pins: return jump(f'jhi {e[1]}, ', f'jlo {e[1]}, ')
+        if k == 'id' and e[1] in s.pins: s.rpin(e[1], ln); return jump(f'jhi {e[1]}, ', f'jlo {e[1]}, ')
         if k == 'fn' and e[1] == 'host_empty':
             ch = s.channel(e[2][0], ln); l = s.label()
             if yes: s.emit(f'jempty {ch}, {yes}', ln); return s.emit('jmp ' + no, ln) if no else None
@@ -563,8 +653,8 @@ class Compiler:
                 s.declare(n, l, glob=True)
                 if init is not None: s.value(init, s.vars[n], l)
             return s.block(st[1], ln)
-        if k == 'delay': return s.delay(st[1], ln)
-        if k == 'edge': return s.advance(f'@{st[1]} {s.pin(st[2], ln)}', ln)
+        if k == 'delay': s.fits(st[1], ln, span=True); return s.delay(st[1], ln)
+        if k == 'edge': return s.advance(f'@{st[1]} {s.rpin(s.pin(st[2], ln), ln)}', ln)
         if k == 'wait':
             c = st[1]; lvl = 'hi'
             while True:
@@ -574,10 +664,11 @@ class Compiler:
                     c = c[2]
                 else: break
             if c[0] != 'id' or c[1] not in s.pins: s.err(ln, 'wait() takes a pin, or a pin compared with 0 or 1')
-            return s.advance(f'@{lvl} {c[1]}', ln)
+            return s.advance(f'@{lvl} {s.rpin(c[1], ln)}', ln)
         if k == 'assign':
-            n, e = st[1], st[2]
+            n, e = st[1], st[2]; s.fits(e, ln, 16 if n in s.vars else 1)
             if n in s.pins:
+                if s.pins[n][1] != 'output': s.err(ln, f'{n} is an input port')
                 c = s.const(e)
                 if c is not None:
                     v = {0: '0', 1: '1', 'z': 'z'}.get(c)
@@ -591,6 +682,7 @@ class Compiler:
                 t = s.take('value', ln); s.value(e, t, ln); s.overwrite(n); s.out(n, t, False, False, True, ln); return s.free(t)
             return s.value(e, s.var(n, ln), ln)
         if k == 'if':
+            s.fits(st[1], ln, truth=True)
             if st[3] is None:
                 end = s.label(); s.cond(st[1], None, end, ln); s.stmt(st[2]); return s.lab(end)
             els, end = s.label(), s.label()
@@ -598,10 +690,10 @@ class Compiler:
         if k == 'forever':
             top = s.label(); s.lab(top); s.loops += 1; s.stmt(st[1]); s.loops -= 1; return s.emit('jmp ' + top, ln)
         if k == 'while':
-            top, end = s.label(), s.label(); s.lab(top); s.cond(st[1], None, end, ln)
+            s.fits(st[1], ln, truth=True); top, end = s.label(), s.label(); s.lab(top); s.cond(st[1], None, end, ln)
             s.loops += 1; s.stmt(st[2]); s.loops -= 1; s.emit('jmp ' + top, ln); return s.lab(end)
         if k == 'repeat':
-            s.loops += 1
+            s.fits(st[1], ln, span=True); s.loops += 1
             try: return s.repeat(st)
             finally: s.loops -= 1
         if k == 'fork': return s.fork(st)
@@ -664,6 +756,8 @@ class Compiler:
 
     def call(s, st, shared=None):
         n, args, ln = st[1], st[2], st[3]
+        if not n.startswith('$'):
+            for a in args: s.fits(a, ln, 16)
         if n.startswith('$'):
             if n == '$finish': s.emit('nop', ln).adv = 'end'
             return                                               # $display and friends say nothing on the chip
@@ -692,7 +786,7 @@ class Compiler:
         if n in s.active: s.err(ln, f'{n} calls itself')
         for a, e in zip(tk['args'], args): s.value(e, tk['regs'][a], ln)       # evaluated in the caller's names
         if shared is not None:                                                # fork branches calling the same task: one body
-            if shared in s.bodies: return s.emit('jmp ' + s.bodies[shared], ln)
+            if shared in s.bodies: s.sess[s.session]['keep'] = True; return s.emit('jmp ' + s.bodies[shared], ln)
             s.bodies[shared] = s.label(n); s.lab(s.bodies[shared])
         saved = dict(s.vars); s.vars.update(tk['regs']); s.in_task += 1; s.active.append(n)
         for a, init, l in tk['locals']:
@@ -709,7 +803,19 @@ class Compiler:
             s.err(ln, f"join while a join_none branch (line {me.get('bg') or inner}) may still be running: the chip's join waits for every thread "
                       'this one has started. Start that branch from an initial block of its own, or use join_any with disable fork')
         if how == 'join_none' or inner: me['bg'] = ln if how == 'join_none' else inner
-        for b in branches:
+        # Branches that begin with a constant delay, each no shorter than the one before:  fork a(); #12 b(); #24 c(); join
+        # The parent has nothing to do until the join, so it starts each branch when its delay is up instead of
+        # starting them all at once to sleep.  The same thing happens at the same times, but the instant of the fork
+        # has one thread's work in it instead of all of them.
+        def lead(b):
+            if b[0] == 'block' and not b[2] and len(b[1]) > 1 and b[1][0][0] == 'delay' and isinstance(s.const(b[1][0][1]), int): return s.const(b[1][0][1])
+            return 0
+        leads = [lead(b) for b in branches]; at = 0
+        if how == 'join_none' or leads != sorted(leads) or not any(leads): leads = [0] * len(branches)
+        for b, d in zip(branches, leads):
+            if d:
+                if d > at: s.delay(('num', d - at), ln); at = d
+                b = ('block', b[1][1:], [], b[3])
             one = b
             while one[0] == 'block' and len(one[1]) == 1 and not one[2]: one = one[1][0]
             own = one[0] == 'call' and one[1] in s.m['tasks']                 # a task call gets a frame of its own
@@ -772,8 +878,54 @@ class Compiler:
                                  frame=s.sess[par]['frame'] if frame is None else frame)
             s.thread(entry, body, cont if how == 'join_any' else None, pool=frame is not None or how == 'top', share=share)
             assert not (set(s.used) & s.sess[nsess]['ever']), s.used
+        s.tidy()
         s.check_pins()
         return s.text()
+
+    def tidy(s):
+        """Three small things, none of which changes what happens when: a long-delay register is not loaded in a thread
+        whose frame never waits by it; a jump to a jump goes straight to the end; a jump nothing can reach goes."""
+        def root(n):
+            while n and not s.sess[n].get('loads'): n = s.sess[n]['parent']
+            return n
+        waits = {}
+        for x in s.code:
+            if isinstance(x, Ins):
+                for r in re.findall(r'#(r\d)', x.adv): waits.setdefault(root(getattr(x, 'sess', 0)), set()).add(r)
+        s.code = [x for x in s.code if not (isinstance(x, Ins) and getattr(x, 'pool', None) and not s.sess[x.sess].get('keep')
+                                            and x.pool not in waits.get(root(x.sess), ()))]
+        JUMPS = ('jmp', 'jz', 'jnz', 'jb0', 'jneg', 'djnz', 'jhi', 'jlo', 'jt', 'jnt', 'jrun', 'jnrun', 'jempty', 'jlast')
+        plain = lambda x: isinstance(x, Ins) and x.op() == 'jmp' and not x.adv and not x.loop
+        for _ in range(8):
+            to = {}; pend = []
+            for x in s.code:
+                if isinstance(x, Ins):
+                    if plain(x): to.update({l: x.text.split()[-1] for l in pend if l != x.text.split()[-1]})
+                    pend = []
+                else: pend.append(x)
+            moved = False
+            for x in s.code:
+                if isinstance(x, Ins) and x.op() in JUMPS and x.text.split()[-1] in to:
+                    w = x.text.split(); x.text = x.text[:len(x.text) - len(w[-1])] + to[w[-1]]; moved = True
+            if not moved: break
+        named = set()
+        for x in s.code:
+            if isinstance(x, Ins):
+                named.update(re.findall(r'[A-Za-z_]\w*', x.text.split(None, 1)[1] if ' ' in x.text else '')); named.update(getattr(x, 'kids', ()))
+        named.update(v[0] if isinstance(v, tuple) else v for v in [s.pending_any] if v)
+        out = []; i = 0
+        while i < len(s.code):
+            x = s.code[i]
+            if plain(x) or (isinstance(x, Ins) and x.adv == 'end'):                 # what follows is reached only through a label
+                out.append(x); i += 1
+                while i < len(s.code):
+                    j = i; labs = []
+                    while j < len(s.code) and not isinstance(s.code[j], Ins): labs.append(s.code[j]); j += 1
+                    if j < len(s.code) and plain(s.code[j]) and not any(l in named for l in labs): i = j + 1
+                    else: break
+                continue
+            out.append(x); i += 1
+        s.code = out
 
     def check_pins(s):
         """Refuse a pin that can be given two levels in one instant where the chip and Verilog would differ.
@@ -853,7 +1005,8 @@ class Compiler:
     def text(s):
         w = max([len(x.text) for x in s.code if isinstance(x, Ins)] + [8]) + 2
         out = [f'// {s.m["name"]}: compiled by tools/mosv.py from SystemVerilog']
-        for n, (p, d) in s.pins.items(): out.append(f'.pin {n} {p}'.ljust(24) + f'// {d}')
+        for n, (p, d) in s.pins.items(): out.append(f'.pin {n} {p}'.ljust(24) + f'// {d}' + (', open drain' if n in s.m['od'] else ''))
+        if s.m['od_mask']: out.append(f'// The host sets these pins open-drain before starting: register 2 = 0x{s.m["od_mask"]:04x}')
         for i in sorted(s.ever): out.append('// ' + ';  '.join(sorted(s.ever[i])))
         pend = ''
         for x in s.code:

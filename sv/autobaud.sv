@@ -28,12 +28,13 @@ module autobaud ((* pin = 8 *) input logic rx);
 
   initial begin
     fork
-      listen(T9600);
-      listen(T19200);
-      listen(T57600);
-      listen(T115200);
+      listen(T9600);                   // started a few cycles apart: four threads setting off in the
+      #12 listen(T19200);              // same instant is more work than the chip does in one (see
+      #24 listen(T57600);              // "The time budget" in docs/COMPILER.md)
+      #36 listen(T115200);
     join_any
     disable fork;
+    #8;                                              // the winner has done a lot in this instant already
     host_put16(1, speed);                            // tell the host which one it was
     forever begin
       host_put(0, d >> 8);

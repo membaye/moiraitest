@@ -1,11 +1,42 @@
 # Layout: what the flow has told us so far
 
 Nothing here is a result on silicon. The full 16-thread build passes the layout
-flow, the Tiny Tapeout precheck and the gate-level tests in CI (27 December,
-commit `2ffdfeb`, 68.0 MHz at the typical corner; `main` is at that commit).
-The settings checked in since are a variant that reached 75.1 MHz. This page records what each layout run
-measured, what was changed because of it, and how to run the next experiment.
-The newest runs are first.
+flow, the Tiny Tapeout precheck and the gate-level tests in CI. The settings
+checked in give 75.1 MHz at the typical corner (commit `a69437e`, 27 December);
+the first build to pass everything was `2ffdfeb` at 68.0 MHz. This page records
+what each layout run measured, what was changed because of it, and how to run
+the next experiment. The newest runs are first.
+
+## Runs 44 to 51, 27 December: the 75 MHz settings, and their neighbours
+
+The `t16rc` settings (no padding while spreading, hold target 0.05 ns, wire
+capacitance assumed at 1.35 times the PDK's) became the checked-in
+configuration as commit `a69437e`. Its own run gave the sweep's numbers again
+to the digit: 75.1 MHz typical, 46.6 slow, 114.7 fast, hold met at all three
+corners (+0.058 ns at the fast one), no routing violations. The flow is
+deterministic, so this was expected; the precheck passed on its GDS.
+
+Seven neighbours of it ran alongside, one setting changed in each, to see
+whether the choice sits on a peak or on a slope. All seven passed:
+
+| variant | changed | clock MHz typ / slow |
+|---|---|---|
+| base | | 75.1 / 46.6 |
+| `rc25` | capacitance x 1.25 | 73.7 / 46.1 |
+| `rc45` | capacitance x 1.45 | 74.6 / 47.0 |
+| `d56` | target density 56 % | 71.1 / 44.4 |
+| `d60` | target density 60 % | 73.9 / 45.7 |
+| `hold10` | hold target 0.1 ns | 71.8 / 44.7 |
+| `t14` | 14 threads | 73.1 / 46.1 |
+| `t12` | 12 threads | 76.4 / 47.4 |
+
+- Nothing near the base is better than it by more than run-to-run noise, and
+  nothing fails. The spread from one changed setting is 71 to 75 MHz, which is
+  the size of effect a placement seed has; the settings are left alone.
+- Four fewer threads buy 1.3 MHz. The thread count is not what limits speed.
+- The slow corner is 44 to 47 MHz everywhere. Sixty at the slow corner is not
+  within reach of flow settings; it would take a shorter execute stage in the
+  RTL.
 
 ## Runs 28 to 43, 26 and 27 December: sixteen threads through every check, then faster
 

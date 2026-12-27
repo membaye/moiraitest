@@ -6,7 +6,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 16 is the RTL's default; 12 is what src/config.json lays out for now. Both are checked.
+        # 16 is the RTL's default and what src/config.json lays out; 12 is the smaller build option. Both are checked.
         threads: [16, 12]
     name: lockstep, ${{ matrix.threads }} threads
     env:
