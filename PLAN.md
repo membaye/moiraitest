@@ -33,7 +33,7 @@ Done on 22 December, second round: trace and data memory, replay, wide I/O, full
 ## Risks
 
 1. **Speed.** 60 MHz is met at the typical corner (the conditions on the bench) with 1.9 ns in hand on `main` and 3.3 ns with the settings now checked in, and missed at the slow corner (42 to 47 MHz). Similar layouts differ by several MHz, so the margin is a sample, not a constant. Beyond flow settings, the gain is in the execute stage in RTL (decode ahead of the instruction register), pure retiming as far as the model is concerned. The demo board's clock is programmable, so a lower rate is always available. The write-up gives the measured numbers per corner.
-2. **The compiler is young.** One day old; the random tests cover delays, waits, loops, expressions and plain forks, not yet tasks in forks or `join_none`.
+2. **The compiler is young.** The random tests now cover tasks in forks, background branches and `$time` as well; a third of the random programs are refused for want of registers, and only the UART has run on the RTL.
 3. **Nothing has run on hardware.** No FPGA build yet.
 4. **The compiler slips.** The assembler already covers every program, so the entry stands without it.
 

@@ -240,7 +240,7 @@ class Compiler:
     def __init__(s, m, src='', params=None):
         s.m = m; s.src = src.splitlines(); s.code = []; s.later = []; s.nlab = 0
         s.pins = {}; s.vars = {}; s.used = {}; s.ever = {}; s.session = 0; s.ctx = 0; s.nfork = 0; s.loops = 0
-        s.sess = {0: dict(parent=None, fork=0, kind='root', live=set(), ever=set(), brk=False)}
+        s.sess = {0: dict(parent=None, fork=0, kind='root', live=set(), ever=set(), brk=False, frame=0)}
         for n, d, pin, ln in m['ports']:
             if pin is None: raise SvError(f'line {ln}: port {n} needs a pin number: (* pin = N *)')
             if not 0 <= pin < 32: raise SvError(f'line {ln}: pin {pin} is outside 0..31')
@@ -351,7 +351,9 @@ class Compiler:
         want = []
         for st in s.m['initials']: s.collect(st, want)
         todo = list(want)
-        while todo and len(s.pool) < 2:
+        held = len(s.used) + sum(len(tk['args']) + len(tk['locals']) for tk in s.m['tasks'].values())
+        room = max(0, min(2, 8 - held - 2))                     # leave two registers for counters and values
+        while todo and len(s.pool) < room:
             cover = lambda k: sum(1 for d in todo if d in {f(k) for _, f in s.FORMS})
             best = max(sorted(set(todo)), key=lambda k: (cover(k), k))
             if cover(best) < 2 and s.pool: break
@@ -487,7 +489,7 @@ class Compiler:
             skip = s.label(); s.cond(e[2], skip, None, ln); s.cond(e[3], None, no, ln); return s.lab(skip)
         if k == 'id' and e[1] in s.pins: return jump(f'jhi {e[1]}, ', f'jlo {e[1]}, ')
         if k == 'fn' and e[1] == 'host_empty':
-            ch = s.const(e[2][0]); l = s.label()
+            ch = s.channel(e[2][0], ln); l = s.label()
             if yes: s.emit(f'jempty {ch}, {yes}', ln); return s.emit('jmp ' + no, ln) if no else None
             s.emit(f'jempty {ch}, {l}', ln); s.emit('jmp ' + no, ln); return s.lab(l)
         if k == 'bin' and e[1] in ('==', '!=') and e[2][0] == 'id' and e[2][1] in s.pins and s.const(e[3]) in (0, 1):
@@ -614,6 +616,23 @@ class Compiler:
         if k == 'call': return s.call(st)
         s.err(ln, f'{k} is not compiled')
 
+    def channel(s, e, ln):
+        """The chip adds the running frame to a channel number (so one program can serve four ports); take it off again."""
+        ch = s.const(e)
+        if not isinstance(ch, int) or not 0 <= ch <= 3: s.err(ln, 'a host channel is a constant 0 to 3')
+        return ch ^ s.sess[s.session]['frame']
+    def has_host(s, st):
+        if not isinstance(st, (tuple, list)): return False
+        if isinstance(st, tuple) and st and st[0] in ('call', 'fn') and isinstance(st[1], str):
+            if st[1] in ('host_get', 'host_put', 'host_put16', 'host_empty'): return True
+            if st[1] in s.m['tasks'] and st[0] == 'call': return s.has_host(s.m['tasks'][st[1]]['body'])
+        return any(s.has_host(x) for x in st)
+    def has_none(s, st):
+        """Line of a join_none inside a statement (tasks included), or 0."""
+        if not isinstance(st, (tuple, list)): return 0
+        if isinstance(st, tuple) and st and st[0] == 'fork' and st[2] == 'join_none': return st[3]
+        if isinstance(st, tuple) and st and st[0] == 'call' and st[1] in s.m['tasks']: return s.has_none(s.m['tasks'][st[1]]['body'])
+        return next((n for x in st for n in [s.has_none(x)] if n), 0)
     def has_fork(s, st):
         if not isinstance(st, (tuple, list)): return False
         if isinstance(st, tuple) and st and st[0] == 'fork': return True
@@ -652,6 +671,7 @@ class Compiler:
             ch = s.const(args[0])
             if not isinstance(ch, int): s.err(ln, f'{n} needs a constant first argument')
             if n == 'host_sig': return s.emit(f'sig {ch}', ln)
+            ch = s.channel(args[0], ln)
             if n == 'host_get':
                 if args[1][0] != 'id': s.err(ln, 'host_get(channel, variable)')
                 r = s.var(args[1][1], ln); s.emit(f'pop {r}, {ch}', ln); return s.emit(f'and {r}, 255', ln)
@@ -684,6 +704,11 @@ class Compiler:
         branches, how, ln = st[1], st[2], st[3]
         cont = s.label('after'); frames = [1, 2, 3, 0]; mine = []; s.nfork += 1
         if how == 'join_none' and s.loops: s.err(ln, 'join_none inside a loop: a branch started again while its last run is still going would share its registers')
+        me = s.sess[s.session]; inner = next((n for b in branches for n in [s.has_none(b)] if n), 0)
+        if how == 'join' and (me.get('bg') or inner):
+            s.err(ln, f"join while a join_none branch (line {me.get('bg') or inner}) may still be running: the chip's join waits for every thread "
+                      'this one has started. Start that branch from an initial block of its own, or use join_any with disable fork')
+        if how == 'join_none' or inner: me['bg'] = ln if how == 'join_none' else inner
         for b in branches:
             one = b
             while one[0] == 'block' and len(one[1]) == 1 and not one[2]: one = one[1][0]
@@ -712,7 +737,7 @@ class Compiler:
         if pool: s.load_pool()
         one = body
         while one[0] == 'block' and len(one[1]) == 1 and not one[2]: one = one[1][0]
-        if share is not None and one[0] == 'call' and one[1] in s.m['tasks']:
+        if share is not None and one[0] == 'call' and one[1] in s.m['tasks'] and not s.has_host(s.m['tasks'][one[1]]['body']):
             key = (one[1], tail, share)
             first = key not in s.bodies
             s.call(one, shared=key)
@@ -743,7 +768,8 @@ class Compiler:
             entry, body, how, cont, frame, ctx, share, (par, fid, live) = queue.pop(0)
             nsess += 1; s.session = nsess; s.ctx = ctx
             if ctx < 0: nctx += 1; s.ctx = nctx
-            s.sess[nsess] = dict(parent=par, fork=fid, kind='join_none' if how == 'top' else how, live=live, ever=set(), brk=ctx < 0)
+            s.sess[nsess] = dict(parent=par, fork=fid, kind='join_none' if how == 'top' else how, live=live, ever=set(), brk=ctx < 0,
+                                 frame=s.sess[par]['frame'] if frame is None else frame)
             s.thread(entry, body, cont if how == 'join_any' else None, pool=frame is not None or how == 'top', share=share)
             assert not (set(s.used) & s.sess[nsess]['ever']), s.used
         s.check_pins()

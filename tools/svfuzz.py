@@ -25,7 +25,7 @@ class Gen:
     def __init__(s, R):
         s.R = R; s.lines = []; s.ind = 2; s.nvar = 0
         s.ins = ['a', 'b']; s.outs = [f'o{i}' for i in range(5)]
-        s.tasks = []
+        s.extra = []; s.taskdefs = []; s.bg = False
     def w(s, text): s.lines.append('  ' * s.ind + text)
     def var(s): s.nvar += 1; return f'v{s.nvar}'
     def small(s): return s.R.choice([1, 2, 3, 5, 8, 13, 40, 100, 127])
@@ -60,9 +60,13 @@ class Gen:
         for _ in range(n): s.stmt(own, depth, step, waits)
     def stmt(s, own, depth, step=1, waits=True):
         R = s.R; k = R.random(); vs = own['vars']; outs = own['outs']
-        if k < 0.16 and outs: s.w(f"{R.choice(outs)} = {R.choice(['0', '1', '1', '0', chr(39) + 'z', chr(49) + chr(39) + 'b0'])};")
+        if k < 0.16 and outs:
+            s.w(f"{R.choice(outs)} = {R.choice(['0', '1', '1', '0', chr(39) + 'z', chr(49) + chr(39) + 'b0'])};")
+            if R.random() < 0.6: s.w(s.delay(own, step))
         elif k < 0.30: s.w(s.delay(own, step))
-        elif k < 0.40 and vs: s.w(f'{R.choice(vs)} = {s.expr(own)};')
+        elif k < 0.38 and vs: s.w(f'{R.choice(vs)} = {s.expr(own)};')
+        elif k < 0.40 and vs and step == 1:
+            v = R.choice(vs); s.w(f'{v} = $time;' if R.random() < 0.5 else f'{v} = $time - {R.choice(vs)};')
         elif k < 0.45 and vs and outs:
             v = R.choice(vs); o = R.choice(outs)
             if R.random() < 0.5: s.w(f'{o} = {v}[0]; {v} = {v} >> 1;')
@@ -96,41 +100,74 @@ class Gen:
         parts = [dict(outs=outs[i::n], vars=vs[i::n], ch=None, get=0, forks=0) for i in range(n)]
         parts[0]['ch'] = own['ch']; parts[0]['get'] = own['get']; own['get'] = 0
         return parts
+    def drive(s, own, step=1):
+        """A statement that is sure to move a pin now and then."""
+        R = s.R
+        if not own['outs'] or not own['vars']: return s.w(s.delay(own, step))
+        v = R.choice(own['vars']); o = R.choice(own['outs'])
+        s.w(f'{v} = {v} + {R.choice([1, 3, 0x1021, 0x8001, 255])}; {o} = {R.choice(["", "~"])}{v}[{R.choice([0, 15])}]; {s.delay(own, step)}')
     def fork(s, own, depth):
         R = s.R; own['forks'] -= 1; n = R.randint(2, 3); how = R.choice(['join', 'join', 'join_any', 'join_any'])
         parts = s.split(own, n)
-        use_task = how and s.tasks and depth == 0 and own.get('top') and R.random() < 0.5 and own.get('ntop') == 1
         s.w('fork')
         s.ind += 1
         for i, p in enumerate(parts):
             # in a join_any every branch moves in steps of 16 from its own offset, so no two act in the same cycle
             step = 16 if how == 'join_any' else 1
-            if use_task and how:
-                s.w(f'{R.choice(s.tasks)}({R.choice([3, 20, 100, 300, 1000])});') if False else None
             s.w('begin'); s.ind += 1
             if how == 'join_any': s.w(f'#{i + 1};')
             s.stmts(p, R.randint(2, 5), depth + 1, step, waits=how != 'join_any')
+            if R.random() < 0.5: s.drive(p, step)
             if how == 'join_any': s.w(f'#{16 * R.randint(1, 30)};')
             s.ind -= 1; s.w('end')
         s.ind -= 1; s.w(how)
         if how == 'join_any':
             s.w('disable fork;')
             s.w('#32;')                                # back to a whole step before the next join_any
+    def task_fork(s, own):
+        """Calls of one task side by side, each in a frame of its own.  The task's bit times are different primes and its
+        loop count is another prime, so no two calls ever act in the same cycle."""
+        R = s.R; n = R.randint(2, 4); how = R.choice(['join', 'join_any'])
+        count = R.choice([5, 7]); times = R.sample([3, 11, 13, 17, 19, 23, 29, 31], n)
+        res = s.var(); s.extra.append(res); ch = 1
+        body = ['    logic [15:0] x;', '    x = t;', f'    repeat ({count}) begin', '      #(t);']
+        body += R.sample(['      x = x + t;', f'      host_put({ch}, x);', '      if (a) x = x ^ t;', '      x = {b, x[15:1]};', f'      host_put16({ch}, x);',
+                          '      if (x[0]) x = x >> 1;', f'      if (!host_empty({ch})) host_get({ch}, x);'], R.randint(1, 4))
+        body += ['    end', f'    {res} = x;']
+        s.taskdefs += ['  task automatic work(input logic [15:0] t);'] + body + ['  endtask']
+        s.w('fork'); s.ind += 1
+        for i, tm in enumerate(times): s.w(f'work({tm});')
+        s.ind -= 1; s.w(how)
+        if how == 'join_any': s.w('disable fork;')
+        s.w(f'host_put16({own["ch"]}, {res});'); s.w('#1;')
+    def background(s, own):
+        """A branch that runs beside the rest from here on, with pins and variables of its own."""
+        R = s.R
+        if len(own['outs']) < 2 or len(own['vars']) < 2: return
+        mine = dict(outs=[own['outs'].pop()], vars=[own['vars'].pop()], ch=None, get=0, forks=0); s.bg = True
+        own['forks'] = 0                                 # a later join would wait for this branch; a later disable fork could stop it in the cycle it acts
+        s.w('fork'); s.ind += 1; s.w('forever begin'); s.ind += 1
+        s.stmts(mine, R.randint(0, 2), 2); s.drive(mine); s.w(f'#{s.small()};')
+        s.ind -= 1; s.w('end'); s.ind -= 1; s.w('join_none')
     def program(s):
-        R = s.R; nin = R.choice([1, 1, 2])
+        R = s.R; nin = R.choice([1, 1, 2]); tasky = nin == 1 and R.random() < 0.4
         outs = list(s.outs); R.shuffle(outs)
-        nv = R.randint(2, 4); vs = [s.var() for _ in range(nv)]
+        nv = R.randint(1, 2) if tasky else R.randint(2, 3); vs = [s.var() for _ in range(nv)]
         own = [dict(outs=outs[i::nin], vars=vs[i::nin], ch=i, get=R.randint(0, 6), forks=R.choice([0, 1, 1, 2]), top=True, ntop=nin) for i in range(nin)]
         body = []
         for i in range(nin):
-            s.lines = []; s.ind = 2
-            s.stmts(own[i], R.randint(3, 9), 0)
-            if R.random() < 0.6:
-                s.w('forever begin'); s.ind += 1; s.stmts(own[i], R.randint(2, 6), 1); s.w(f'#{s.small()};'); s.ind -= 1; s.w('end')
+            s.lines = []; s.ind = 2; s.bg = False
+            if R.random() < 0.3: s.background(own[i])
+            s.stmts(own[i], R.randint(2, 6), 0)
+            if tasky and not s.bg: s.task_fork(own[i])
+            s.stmts(own[i], R.randint(1, 4), 0)
+            if R.random() < 0.8:
+                s.w('forever begin'); s.ind += 1; s.stmts(own[i], R.randint(1, 5), 1); s.drive(own[i]); s.ind -= 1; s.w('end')
             body.append(s.lines)
         ports = [f'(* pin = {8 + i} *) input logic {n}' for i, n in enumerate(s.ins)] + [f'(* pin = {i} *) output logic {n}' for i, n in enumerate(s.outs)]
         t = ['module fuzz (' + ', '.join(ports) + ');', '  import moirai::*;',
-             '  logic [15:0] ' + ', '.join(f'{v} = {R.choice([0, 1, 255, 0x8000, R.randrange(65536)])}' for v in vs) + ';']
+             '  logic [15:0] ' + ', '.join(f'{v} = {R.choice([0, 1, 255, 0x8000, R.randrange(65536)])}' for v in vs + s.extra) + ';']
+        t += s.taskdefs
         for b in body: t += ['  initial begin'] + b + ['  end']
         return '\n'.join(t + ['endmodule']) + '\n', sum(o['get'] for o in own) + 8
 

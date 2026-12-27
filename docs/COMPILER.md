@@ -91,7 +91,8 @@ carry one, so `tx = 0; #BIT;` is one word.
 Not in it: `always` blocks, nonblocking assignment, more than one module,
 functions, arrays, `for` loops, multiplication and division by anything but a
 constant folded at compile time, `case`, named events, `join_any` without
-`disable fork`, `join_none` inside a loop, and reading back a pin the program
+`disable fork`, `join_none` inside a loop, a plain `join` in a thread that has
+a `join_none` branch, and reading back a pin the program
 itself drives (the chip would show it `LAT` cycles late).
 
 ## Registers
@@ -122,7 +123,9 @@ The random tests found each of these.
    and reports a difference in a run that has one as ambiguous.
 3. **Frames.** The winner of a `join_any` between task calls carries on in the
    frame it ran in, where channel numbers and registers are its own. The
-   compiler puts it back in frame 0.
+   compiler puts it back in frame 0. Inside a task branch the chip adds the
+   frame to every host channel number; the compiler takes it off again, and
+   then cannot share one copy of the body between the calls.
 4. **`host_get`.** The chip's `pop` leaves the byte in both halves of the
    register; the compiler masks it to the low byte, as the simulation does.
 5. **Shifts.** The chip uses four bits of a shift distance, so only constant
@@ -131,7 +134,12 @@ The random tests found each of these.
    them a value before use; a declaration with `= value` compiles to a load.
 7. **A delay that is zero at run time** is treated as time passing when the
    compiler checks point 1.
-8. **Order within an instant.** Threads that are ready at the same instant run
+8. **`join` after `join_none`.** The chip's `join` waits for every thread the
+   waiting one has started, a `join_none` branch included; Verilog's waits
+   for its own branches only. There is no exact way round it on the chip, so
+   the compiler refuses a plain `join` in a thread that has a `join_none`
+   branch, and says to give that branch an `initial` block of its own.
+9. **Order within an instant.** Threads that are ready at the same instant run
    lowest number first on the chip and in no promised order in Verilog. A
    program that depends on it is a race in either world.
 
@@ -156,9 +164,7 @@ half a cycle before the cycle they belong to, all pins of a cycle at once.
 - The RTL test `uart_from_systemverilog` runs the compiled UART on the chip's
   RTL against the same bit-level UART model as the hand-written one.
 
-What this does not check: programs outside what the generator writes (tasks
-in forks, `join_none`, `$time` and `host_empty` are covered only by the
-examples and one small test so far), and the
+What this does not check: programs outside what the generator writes, and the
 compiled programs on the RTL beyond the UART. The chip model stands in for
 the chip here; that the RTL equals the model is what the lockstep tests are
 for.
