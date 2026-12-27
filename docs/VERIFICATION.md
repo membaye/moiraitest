@@ -63,7 +63,7 @@ The latest run, `python3 tools/mutate.py 20 31 1200` and `20 32 1200` on 27 Dece
 |---|---|
 | 4 | cannot change behaviour: two in branch prediction (a wrong guess is repaired a cycle later), one that makes "catch up without a new pick" apply less often, one that rewrites a register with its own value |
 | 1 | the `edge lost` status flag for drive records, which lockstep does not compare and no pin test reads |
-| 1 | differs only for an instruction that both waits for a host byte and joins, which the generator does not write |
+| 1 | differs only for a `pop` that has to wait for a host byte and joins in the same instruction. The generator can write one, but in 1,200 programs none made the difference show |
 | 1 | a real gap: a pending thread-start record is not dropped while the trace is frozen, so a stale one can appear when it is armed again. The generator freezes and arms traces, but the comparison of the ring is loose across a freeze |
 
 So of the planted bugs that can change behaviour, lockstep caught 33 of 36. The gaps are listed in [PLAN.md](../PLAN.md). The aimed bugs of `tools/planted.py` (above) are the complement: 18 of 18, in the logic where the real bug was.

@@ -43,8 +43,9 @@ python3 tools/svtest.py                     # every program in sv/: simulator, c
 python3 tools/svfuzz.py 300                 # 300 random programs, the same three ways
 ```
 
-That file compiles to the same 23 instructions as the hand-written
-`fw/uart.s`, and passes the same test on the RTL (`uart_from_systemverilog` in
+That file compiles to 23 instructions against the 19 of the hand-written
+`fw/uart.s` (the same bit loops; the extra four start the two `initial`
+blocks and mask the host's byte), and passes the same test on the RTL (`uart_from_systemverilog` in
 `test/test.py`). `sv/` also has an SPI controller (19 words), a pulse-width
 meter that blinks a pin beside its main loop (11 words, `join_none` and
 `$time`), the baud-rate race (42 words): four calls of one task in a

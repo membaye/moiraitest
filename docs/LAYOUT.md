@@ -18,6 +18,7 @@ different one, and the numbers moved by about what a seed moves them:
 | `rc25` | capacitance x 1.25 | passed | 71.1 / 43.9 | +0.052 |
 | `rc45` | capacitance x 1.45 | **failed: 2 routing errors** | 77.0 / 47.7 | +0.018 |
 | `d56` | target density 56 % | passed | 74.0 / 46.1 | +0.051 |
+| `d60` | target density 60 % | passed | 74.4 / 46.9 | +0.031 |
 | `hold10` | hold target 0.1 ns | passed | 72.5 / 44.8 | +0.086 |
 | `t14` | 14 threads | passed | 76.6 / 48.4 | +0.038 |
 | `t12` | 12 threads | passed | 75.8 / 46.7 | +0.070 |
