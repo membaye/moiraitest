@@ -12,6 +12,8 @@
 | 14-16 Jan | Write-up, waveforms, short video | Someone else can follow it cold |
 | 17 Jan | Submit, a day early | |
 
+Done on 27 December, tenth round: **the 16-thread chip passes every Action** (flow, precheck, gate-level tests, viewer, lockstep, protocol tests, compiler tests) at commit `2ffdfeb`, and `main` is there. Fifteen more layouts finished; raising the wire capacitance the repair steps assume to what extraction measures is worth 4 to 15 MHz, and the settings checked in now are the variant that reached 75.1 MHz at the typical corner. It still has to pass the precheck and gate-level tests as the checked-in layout before `main` moves to it.
+
 Done on 26 December, ninth round: the full 16-thread build passed the layout flow (sweep variant `t16m3`: 68.0 MHz at the typical corner) and is now the checked-in configuration; what it needed was 90 % of Metal3 offered to the global router instead of 80 %. GitHub Pages is on and the viewer job passes. The compiler's CI job and the 18-test gate-level run passed.
 
 Done on 26 December, eighth round (while the layouts ran): the SystemVerilog compiler. `tools/mosv.py` compiles a testbench subset (delays, edge and level waits, fork with join, join_any plus disable fork, join_none, tasks, host calls) to Moirai; `tools/svcheck.py` runs source in Icarus and compiled code in the reference model and compares every pin in every cycle; `tools/svfuzz.py` does that for random programs (1,200: 758 identical, 0 mismatches). Four example programs in `sv/`, one of them also run on the RTL. Next for it: tasks and join_none in the random programs, more activity on the pins, more examples (I2C needs a pin that is both driven and read), and running every `sv/` program on the RTL.
@@ -30,8 +32,8 @@ Done on 22 December, second round: trace and data memory, replay, wide I/O, full
 
 ## Risks
 
-1. **The 16-thread layout has to pass the rest.** It passed the flow as a sweep variant; the precheck and the gate-level tests run on it only now that it is checked in. They passed on the 12-thread build laid out the same way, which stays in the sweep as `t12` (74.5 MHz).
-2. **Speed.** 60 MHz is met at the typical corner (the conditions on the bench) with 1.9 ns in hand, and missed at the slow corner (42.1 MHz). The sweep tries a truer wire capacitance for the repair steps (+1.7 MHz at 12 threads). Beyond flow settings, the gain is in the execute stage in RTL (decode ahead of the instruction register), which changes nothing the model sees if done as pure retiming. The demo board's clock is programmable, so a lower rate is always available. The write-up gives the measured numbers per corner.
+1. **Speed.** 60 MHz is met at the typical corner (the conditions on the bench) with 1.9 ns in hand on `main` and 3.3 ns with the settings now checked in, and missed at the slow corner (42 to 47 MHz). Similar layouts differ by several MHz, so the margin is a sample, not a constant. Beyond flow settings, the gain is in the execute stage in RTL (decode ahead of the instruction register), pure retiming as far as the model is concerned. The demo board's clock is programmable, so a lower rate is always available. The write-up gives the measured numbers per corner.
+2. **The compiler is young.** One day old; the random tests cover delays, waits, loops, expressions and plain forks, not yet tasks in forks or `join_none`.
 3. **Nothing has run on hardware.** No FPGA build yet.
 4. **The compiler slips.** The assembler already covers every program, so the entry stands without it.
 

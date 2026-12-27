@@ -1,11 +1,60 @@
 # Layout: what the flow has told us so far
 
-Nothing here is a result on silicon. The full 16-thread build passed the layout
-flow on 26 December (68.0 MHz at the typical corner) and is what is checked
-in; the precheck and the gate-level tests have passed on the 12-thread build
-and are being run on this one. This page records what each layout run
+Nothing here is a result on silicon. The full 16-thread build passes the layout
+flow, the Tiny Tapeout precheck and the gate-level tests in CI (27 December,
+commit `2ffdfeb`, 68.0 MHz at the typical corner; `main` is at that commit).
+The settings checked in since are a variant that reached 75.1 MHz. This page records what each layout run
 measured, what was changed because of it, and how to run the next experiment.
 The newest runs are first.
+
+## Runs 28 to 43, 26 and 27 December: sixteen threads through every check, then faster
+
+**The 16-thread build passed everything** as commit `2ffdfeb`: the layout flow,
+the precheck, the 18 protocol tests on the flow's own netlist, the viewer.
+`main` was fast-forwarded to it.
+
+Two sweeps finished alongside, fifteen layouts. All 16-thread ones:
+
+| run | spread padded | hold target ns | assumed wire capacitance | result | wire m | cells um2 | clock MHz typ / slow / fast |
+|---|---|---|---|---|---|---|---|
+| `gds` (`2ffdfeb`) | yes | 0.1 | PDK | passed, 9 passes | 3.41 | 546k | 68.0 / 42.1 / 105.9 |
+| `hold` | yes | 0.05 | PDK | passed, 10 | 3.29 | 519k | 67.7 / 42.4 / 104.7 |
+| `rc` | yes | 0.1 | x 1.35 | passed, 12 | 3.46 | 547k | 71.8 / 44.8 / 111.7 |
+| `rc5` | yes | 0.1 | x 1.5 | passed, 13 | 3.49 | 547k | 73.1 / 44.5 / 113.3 |
+| `rchold` | yes | 0.05 | x 1.35 | passed, 9 | 3.34 | 519k | 69.4 / 43.7 / 106.6 |
+| `t16lean` (earlier) | no | 0.05 | PDK | routed, missed timing by 0.12 ns | 3.27 | 518k | 59.8 / 37.7 / 92.6 |
+| `t16fast` | no | 0.05 | PDK, 1.5 ns spare asked | passed, 9 | 3.28 | 519k | 65.8 / 41.7 / 101.1 |
+| **`t16rc`** | no | 0.05 | x 1.35 | **passed, 12** | 3.27 | 519k | **75.1 / 46.6 / 114.7** |
+| `t16rc5` | no | 0.05 | x 1.5 | passed, 20 | 3.38 | 519k | 73.8 / 46.9 / 110.4 |
+| `t16rcfast` | no | 0.05 | x 1.35, 0.5 ns spare asked | passed, 12 | 3.27 | 519k | 73.9 / 46.3 / 113.5 |
+| `t16syn`, `syn` | | | synthesis for speed | failed: the cells no longer fit (wire 4.3 m, legalisation fails) | | | |
+
+Smaller builds: `t14` 74.4 / 47.0, `t14lean` 70.2 / 43.2, `t12` 74.5 / 46.9,
+12 threads with the capacitance at x 1.35: 76.2 / 47.5.
+
+- **Eleven 16-thread layouts in a row routed clean.** What they share is 90 %
+  of Metal3 offered to the global router, the memories side by side and one
+  free site beside every cell.
+- **Telling the repair steps the truth about the wires is worth 4 to 15 MHz.**
+  With the PDK's capacitance per um the flow's own timing estimate before
+  detailed routing is about 3.5 ns better than extraction finds afterwards, so
+  it stops repairing too early. At 1.35 times the PDK's value every pair of
+  layouts that differ only in this is faster: 68.0 -> 71.8, 67.7 -> 69.4,
+  59.8 -> 75.1, and 74.5 -> 76.2 at 12 threads. 1.5 times is no better than
+  1.35.
+- The spread between otherwise similar layouts is several MHz (59.8 against
+  68.0 for the same design with and without padded spreading), so one run is
+  one sample. The next sweep runs the neighbours of the chosen settings to
+  see how much of 75.1 is the setting and how much is chance.
+- Hold is met at every corner in every layout that passed, by 0.03 to 0.10 ns
+  at the fast corner on top of the 0.1 ns of clock uncertainty in the check.
+- Synthesis for speed makes the design too big to place here.
+
+**The checked-in settings are now those of `t16rc`**: 16 threads, cells spread
+unpadded and padded when legalised, hold target 0.05 ns, wire capacitance at
+1.35 times the PDK's for the placement and repair steps. As a checked-in
+layout it still has to pass the precheck and the gate-level tests; until it
+has, `main` stays at `2ffdfeb`.
 
 ## Runs 20 to 27, 26 December 21:00 UTC: sixteen threads routes
 
@@ -460,18 +509,15 @@ the watchdog or runs out of time, and keeps the run's logs as an artifact named
 The default set, from 27 December. Each is the checked-in 16-thread layout
 with one thing changed:
 
-| variant | what it tries |
+| variant | what it changes |
 |---|---|
-| `rc` | the wire capacitance the repair steps assume, raised by 35 % to what extraction measures |
-| `rc5` | the same, raised by 50 % |
-| `hold` | hold repair aiming 0.05 ns above the check instead of 0.1 |
-| `rchold` | `rc` and `hold` together |
-| `syn` | synthesis for speed (`DELAY 2`) instead of area |
-| `t14` | 14 threads |
-| `t12` | 12 threads, the layout checked in until 26 December |
+| `rc25`, `rc45` | the assumed wire capacitance at 1.25 and 1.45 times the PDK's instead of 1.35 |
+| `d56`, `d60` | placement density 56 and 60 instead of 58 |
+| `hold10` | hold repair aiming 0.1 ns above the check instead of 0.05 |
+| `t14`, `t12` | 14 and 12 threads |
 
-By hand only: `base`, `t16lean`, `fast`, the controls (`notd`, `nopad`,
-`stack`) and `fifo8`.
+By hand only: `base`, `m3pad` (the layout of commit `2ffdfeb`), `t12old`, the
+controls (`nopad`, `stack`) and `fifo8`.
 
 To read a result: the summary's first line says passed or failed. "Planned
 across a memory" should say none; any net listed there will most likely end as
