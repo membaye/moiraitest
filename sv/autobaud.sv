@@ -5,6 +5,7 @@
 // stopped, and it carries on as the receiver.
 module autobaud ((* pin = 8 *) input logic rx);
   import moirai::*;
+  localparam int T9600 = 6250, T19200 = 3125, T57600 = 1042, T115200 = 521;   // bit times at 60 MHz
   logic [15:0] speed, d;                             // left by the winner: its bit time and its last byte
 
   task automatic listen(input logic [15:0] t);       // t = one bit time
@@ -27,10 +28,10 @@ module autobaud ((* pin = 8 *) input logic rx);
 
   initial begin
     fork
-      listen(6250);                                  //   9600 baud at 60 MHz
-      listen(3125);                                  //  19200
-      listen(1042);                                  //  57600
-      listen(521);                                   // 115200
+      listen(T9600);
+      listen(T19200);
+      listen(T57600);
+      listen(T115200);
     join_any
     disable fork;
     host_put16(1, speed);                            // tell the host which one it was

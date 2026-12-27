@@ -97,8 +97,8 @@ Simulation, synthesis and layout. Nothing on silicon or an FPGA yet.
 
 | Check | Result |
 |---|---|
-| Protocols at the chip's pins (`test/`) | 18 tests, all passing (one runs a program compiled from SystemVerilog): the programs above against independent models, three protocols at once, on-chip self-test, trace trigger, record and replay |
-| Gate level | the 17 protocol tests pass in CI on the netlist the layout flow produced (26 December), zero delay; the 18th was added after that run |
+| Protocols at the chip's pins (`test/`) | 19 tests, all passing (two run programs compiled from SystemVerilog): the programs above against independent models, three protocols at once, on-chip self-test, trace trigger, record and replay |
+| Gate level | the protocol tests pass in CI on the netlist the layout flow produced, zero delay (18 of 18 on the 16-thread layout, 27 December; the 19th was added after that run) |
 | Lockstep with the reference model | 150,000 random programs in the last run, six seeds: 6.9 million instructions compared one by one, 83 million cycles of pins, 6.1 million trace records, no difference. A CI run on 25 December did find a difference, a real bug in how an ending thread wakes a joining parent; it is fixed and the test was rebuilt around what it had missed ([docs/VERIFICATION.md](docs/VERIFICATION.md)) |
 | Planted bugs, random (`tools/mutate.py`) | 28 of 40 caught by lockstep on 22 December. Of the 12 missed, 5 cannot change behaviour, 2 touch only a status flag or what happens after a late flag, 5 were gaps. Not rerun since the test was rebuilt |
 | Planted bugs, aimed at fork, cut, join and end (`tools/planted.py`) | 17 of 17 caught, each within 400 random programs |

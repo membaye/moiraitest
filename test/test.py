@@ -48,6 +48,42 @@ async def uart_from_systemverilog(dut):
     assert bytes(await c.recv(0, len(b))) == b; assert await c.flags() == 0x10
 
 @cocotb.test()
+async def systemverilog_programs(dut):
+    """Three more programs compiled from sv/: the SPI controller, the pulse-width meter and the baud-rate race."""
+    c = Chip(dut); await c.start(lat=15); R = random.Random(5)
+    # SPI, mode 0, against a target that shifts on the falling edge and samples on the rising one
+    await c.load_sv('spi', HALF=12); await c.go(0); await c.clk(60)
+    reply = [R.randrange(256) for _ in range(5)]; tx = [R.randrange(256) for _ in range(5)]
+    got = []; st = dict(p=(0, 1), n=0, sh=0); bits = [b >> i & 1 for b in reply for i in range(7, -1, -1)]
+    def dev():
+        sck, cs, mosi = c.chip & 1, c.chip >> 3 & 1, c.chip >> 1 & 1; p, pcs = st['p']; st['p'] = (sck, cs)
+        if cs: c.drive(2, None); return
+        if pcs: c.drive(2, bits[0])
+        if sck != p:
+            if sck:
+                st['sh'] = st['sh'] << 1 & 255 | mosi; st['n'] += 1
+                if st['n'] % 8 == 0: got.append(st['sh'])
+            elif st['n'] < 40: c.drive(2, bits[st['n']])
+    c.hooks = [dev]
+    await c.send(0, [5] + tx); r = await c.recv(0, 5); await c.clk(80)
+    assert got == tx and r == reply, (got, tx, r, reply); c.hooks = []
+    # pulse widths on ui[0], reported as 16-bit words, while uio[0] blinks
+    await c.kill(); c.set_ui(0, 0); await c.load_sv('width'); await c.go(0); await c.clk(40)
+    widths = [3, 17, 250, 1, 96]; led = set()
+    c.hooks = [lambda: led.add(c.chip & 1)]
+    for w in widths: c.set_ui(0, 1); await c.clk(w); c.set_ui(0, 0); await c.clk(31)
+    assert await c.recv(0, len(widths), words=True) == widths and led == {0, 1}; c.hooks = []
+    # four receivers race for the line's speed; the winner reports its bit time and carries on receiving
+    text = b'Clotho spins, Lachesis measures'; T = [960, 480, 160, 80]
+    for k in (2, 3):
+        await c.kill(); c.set_ui(0, 1)
+        await c.load_sv('autobaud', T9600=T[0], T19200=T[1], T57600=T[2], T115200=T[3]); await c.go(0); await c.clk(300)
+        await uart_send(c, 0, text[:12], T[k]); await c.clk(200); await c.poll()
+        assert c.qw[1] == [T[k]], (k, c.qw[1]); del c.qw[1][:]
+        got = bytes(c.q[0]); del c.q[0][:]
+        assert text[:12].endswith(got) and len(got) >= 6, (k, got)
+
+@cocotb.test()
 async def spi_all_modes(dut):
     c = Chip(dut); await c.start(lat=11); R = random.Random(1)
     for mode, (A, B, IDLE) in enumerate([(0, 1, 0), (1, 0, 0), (1, 0, 1), (0, 1, 1)]):

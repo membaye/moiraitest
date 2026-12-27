@@ -139,7 +139,15 @@ The random tests found each of these.
    for its own branches only. There is no exact way round it on the chip, so
    the compiler refuses a plain `join` in a thread that has a `join_none`
    branch, and says to give that branch an `initial` block of its own.
-9. **Order within an instant.** Threads that are ready at the same instant run
+9. **The way out and back.** On the chip a pin written at time t changes `LAT`
+   cycles later (8 to 16), while a pin read at time t is read at t. A simulator
+   has no such gap. For a protocol where the other side answers the program's
+   own edges, the answer is `LAT` cycles later than simulated: an SPI
+   controller that samples MISO on the rising edge it has just written reads
+   the previous bit. `sv/spi.sv` samples at the end of the clock's high half
+   instead. The checker does not catch this (its inputs are fixed waveforms);
+   the RTL test with a responding SPI target did.
+10. **Order within an instant.** Threads that are ready at the same instant run
    lowest number first on the chip and in no promised order in Verilog. A
    program that depends on it is a race in either world.
 
@@ -161,10 +169,12 @@ half a cycle before the cycle they belong to, all pins of a cycle at once.
   [VERIFICATION.md](VERIFICATION.md).
 - Four deliberately wrong compilations of the UART (a delay form, a pin
   level, a push flag, a loop count) are each caught.
-- The RTL test `uart_from_systemverilog` runs the compiled UART on the chip's
-  RTL against the same bit-level UART model as the hand-written one.
+- Two RTL tests run all four compiled programs on the chip's RTL:
+  `uart_from_systemverilog` against the same bit-level UART model as the
+  hand-written program, and `systemverilog_programs` with the SPI controller
+  against a responding target, the pulse-width meter, and the baud-rate race
+  at two line speeds.
 
-What this does not check: programs outside what the generator writes, and the
-compiled programs on the RTL beyond the UART. The chip model stands in for
+What this does not check: programs outside what the generator writes. The chip model stands in for
 the chip here; that the RTL equals the model is what the lockstep tests are
 for.
