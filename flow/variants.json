@@ -1,10 +1,10 @@
 {
-  "base": {"note": "src/config.json as checked in: 16 threads; 75.1 MHz at the typical corner as sweep variant t16rc on 26 December"},
+  "base": {"note": "src/config.json as checked in: 16 threads, hold repair aiming 0.1 ns above the check; 72.5 MHz at the typical corner and hold +0.086 ns at the fast one as sweep variant hold10 on 27 December"},
   "rc25": {"note": "assumed wire capacitance 25 % above the PDK's instead of 35 %", "config": {"LAYERS_RC": {"*": {"Metal1": {"res": 0.00084375, "cap": 8.598e-05}, "Metal2": {"res": 0.000515, "cap": 0.000116275}, "Metal3": {"res": 0.000515, "cap": 0.000115}, "Metal4": {"res": 0.000515, "cap": 0.000114735}}}}},
   "rc45": {"note": "assumed wire capacitance 45 % above the PDK's", "config": {"LAYERS_RC": {"*": {"Metal1": {"res": 0.00084375, "cap": 9.9737e-05}, "Metal2": {"res": 0.000515, "cap": 0.000134879}, "Metal3": {"res": 0.000515, "cap": 0.0001334}, "Metal4": {"res": 0.000515, "cap": 0.000133093}}}}},
   "d56": {"note": "placement density 56 instead of 58", "config": {"PL_TARGET_DENSITY_PCT": 56}},
   "d60": {"note": "placement density 60", "config": {"PL_TARGET_DENSITY_PCT": 60}},
-  "hold10": {"note": "hold repair aiming 0.1 ns above the check instead of 0.05", "config": {"PL_RESIZER_HOLD_SLACK_MARGIN": 0.1}},
+  "hold05": {"note": "hold repair aiming 0.05 ns above the check, as the base did until 27 December: 73.5 MHz, hold +0.023 ns at the fast corner", "config": {"PL_RESIZER_HOLD_SLACK_MARGIN": 0.05}},
   "t14": {"note": "14 threads", "config": {"VERILOG_DEFINES": ["MOIRAI_NT=14"]}},
   "t12": {"note": "12 threads with the same settings", "config": {"VERILOG_DEFINES": ["MOIRAI_NT=12"]}},
   "m3pad": {"note": "the layout checked in on 27 December 00:00 UTC (cells spread padded, density 68, hold 0.1, the PDK's wire capacitance): 68.0 MHz", "config": {"PL_TARGET_DENSITY_PCT": 68, "GPL_CELL_PADDING": 2, "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1, "LAYERS_RC": {}}},

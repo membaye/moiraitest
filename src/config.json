@@ -31,7 +31,7 @@
   "//": "0.05 after the clock tree: the hold check itself already keeps the 0.1 ns of clock uncertainty",
   "//": "below, and at 0.1 here the repair adds about 2,200 delay cells, at 0.05 about 500. The routed",
   "//": "layout has +0.058 ns of hold slack at the fast corner on top of the uncertainty.",
-  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.05,
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",

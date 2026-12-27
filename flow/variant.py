@@ -16,7 +16,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 V = json.load(open(os.path.join(here, 'variants.json')))
 # What the sweep runs on every push: the neighbours of the checked-in 16-thread layout, to see how much
 # of its speed is the setting and how much is chance, and the smaller builds beside it.
-DEFAULT = ['rc25', 'rc45', 'd56', 'd60', 'hold10', 't14', 't12']
+DEFAULT = ['rc25', 'rc45', 'd56', 'd60', 'hold05', 't14', 't12']
 
 
 def main(a):

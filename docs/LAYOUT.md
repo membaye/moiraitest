@@ -30,8 +30,11 @@ different one, and the numbers moved by about what a seed moves them:
   land on either side of it in a neighbouring configuration. Every RTL change
   from here on gets the full layout and the sweep before it reaches `main`.
 - Hold at the fast corner is met with 0.02 ns in the base. The flow's own
-  target is 0.05 ns; `hold10` buys 0.06 ns more for 1 MHz. If the frozen RTL
-  lands this close again, `hold10` becomes the base.
+  target is 0.05 ns; `hold10` buys 0.06 ns more for 1 MHz. A setup miss can be
+  cured on the bench by slowing the clock and a hold miss cannot, so on the
+  evening of 27 December, with no further RTL change planned, `hold10` became
+  the checked-in configuration (72.5 MHz typical, 44.8 slow, hold +0.086 ns
+  in this table). The previous setting stays in the sweep as `hold05`.
 - The spread across the passing variants is 71 to 77 MHz typical and 44 to 48
   at the slow corner, as before.
 
