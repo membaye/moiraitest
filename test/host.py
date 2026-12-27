@@ -30,7 +30,7 @@ class Chip:
         while True:
             await FallingEdge(d.clk)
             o, oe = int(d.uio_out.value), int(d.uio_oe.value)
-            s.chip = (o | ~oe) & 0xff
+            s.chip = (o | ~oe) & 0xff; s.chipoe = oe & 0xff
             s.uo = bits(d.uo_out)
             if os.environ.get('LATE') and int(d.user_project.sys.core.ev_late.value): print('LATE at', s.cyc, s.trail[-8:])
             if os.environ.get('LAGS'):                       # LAGS=1 make: how far behind does each test let the chip fall?

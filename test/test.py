@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Protocol tests at the chip's pins. The far end of every link is a separate
 Python model written from the protocol's rules, not from the firmware."""
-import random, zlib, cocotb
+import os, random, zlib, cocotb
 from host import Chip
 LATE, SPINFAIL, OVF = 0x80, 0x40, 0x20
 
@@ -114,6 +114,79 @@ async def onewire_from_systemverilog(dut):
     await c.send(0, [1, 0x33] + [2] * 8); assert await c.recv(0, 8) == rom and dev.got == [0x33]
     await c.send(0, [0, 1, 0x55, 2]); assert await c.recv(0, 2) == [1, 0xff] and dev.got[:2] == [0x33, 0x55]   # a command it does not know: silence
     assert (await c.flags()) & 0xE0 == 0
+
+@cocotb.test()
+async def swd_host(dut):
+    """fw/swd.s against a model of a debug port (tools/devices.py): reset, ID, write and read back, WAIT, nobody there."""
+    import devices
+    c = Chip(dut); await c.start(lat=16); L = await c.load('swd'); tgt = devices.SwdTarget(); here = [True]
+    def wire():
+        chip = c.chip >> 1 & 1 if c.chipoe >> 1 & 1 else None
+        d = tgt(c.cyc, c.chip & 1, chip if chip is not None else 1) if here[0] else None
+        assert d is None or chip is None, 'both ends drive the data line'
+        c.drive(1, d)
+    c.hooks = [wire]; await c.go(L['swd']); await c.clk(50)
+    word = lambda v: [v & 255, v >> 8 & 255, v >> 16 & 255, v >> 24]
+    async def read(req):
+        await c.send(0, [req]); a = await c.recv(0, 1)
+        if a != [1]: return a[0], None, None
+        lo, hi = await c.recv(0, 2, words=True); return 1, hi << 16 | lo, (await c.recv(0, 1))[0]
+    await c.send(0, [0]); assert await read(0xA5) == (1, tgt.ID, 1)                  # reset, then the ID register
+    await c.send(0, [0xA9] + word(0x50000F01)); assert await c.recv(0, 1) == [1]      # write CTRL/STAT
+    await c.send(0, [0xB1] + word(0x000000F0)); assert await c.recv(0, 1) == [1]      # write SELECT
+    assert await read(0x8D) == (1, 0x50000F01, 1) and await read(0x95) == (1, 0x000000F0, 1)
+    assert await read(0x87) == (2, None, None)                                        # an access port: WAIT, and no data phase
+    assert await read(0xA5) == (1, tgt.ID, 1)                                         # and the line is in step afterwards
+    assert ('write', 1, 0x50000F01, True) in tgt.log and ('write', 2, 0x000000F0, True) in tgt.log
+    assert [x[1] for x in tgt.log if x[0] == 'request' and x[2]] == [0xA5, 0xA9, 0xB1, 0x8D, 0x95, 0x87, 0xA5]   # (the switch sequence holds one malformed request)
+    here[0] = False; assert await read(0xA5) == (7, None, None)                       # nobody there: the pull-up answers
+    assert (await c.flags()) & 0xE0 == 0
+
+@cocotb.test()
+async def can_three_nodes(dut):
+    """fw/can.s: two transmitters and a receiver on one chip are three nodes on a CAN bus at 500 kbit/s, with an
+    independent sender and monitor (tools/devices.py) as the fourth.  Arbitration, stuffing, CRC, acknowledge."""
+    import devices
+    c = Chip(dut); await c.start(od=7, lat=16); L = await c.load('can')
+    await c.trace_setup(split=16)                # the transmitters keep their frames in the first 16 words of the memory
+    mon = devices.CanMonitor(); ext = devices.CanSender()
+    def bus():                                   # three open-drain pins and the outside sender on one wire
+        v = int(c.chip & 7 == 7) & ext(c.cyc); mon(c.cyc, v)
+        for k in range(3): c.drive(k, None if v else 0)
+    c.hooks = [bus]
+    fr = lambda ident, data: [ident << 5 >> 8, ident << 5 & 255, len(data)] + data
+    async def heard(n):                          # what the receiving node told the host about n frames
+        await c.poll(); out = []
+        for _ in range(n):
+            ident = c.qw[2].pop(0); k = c.q[2].pop(0); out.append((ident, [c.q[2].pop(0) for _ in range(k)]))
+        assert not c.qw[2] and not c.q[2]; return out
+    await c.go(L['tx_a'], 0); await c.go(L['tx_b'], 1); await c.go(L['rx_c'], 2); await c.clk(1400)
+    # one frame from node A; node C acknowledges it
+    d1 = [0xDE, 0xAD, 0xBE, 0xEF]
+    await c.send(0, fr(0x123, d1)); assert await c.recv(0, 1) == [0]
+    await c.clk(1300); assert mon.frames == [(0x123, d1, True, True, True)] and await heard(1) == [(0x123, d1)]
+    # a frame from outside; while it is on the bus A and B are each given one, so they start in the same instant
+    d2, da, db = [1, 2, 3], [0x55] * 8, [0x00, 0xFF]
+    ext.send(devices.can_bits(0x7A5, d2), c.cyc + 300); await c.clk(600)
+    await c.send(0, fr(0x65A, da)); await c.send(1, fr(0x659, db))
+    assert await c.recv(1, 1) == [0] and await c.recv(0, 1) == [0]; await c.clk(1300)
+    assert mon.frames[1:] == [(0x7A5, d2, True, True, True), (0x659, db, True, True, True), (0x65A, da, True, True, True)], mon.frames
+    assert await heard(3) == [(0x7A5, d2), (0x659, db), (0x65A, da)]
+    assert (await c.flags()) & 0x8F == 0x05      # sig 1 from the receiver, sig 4 from the node that lost; not late
+    # every field full of stuff bits, and an empty frame
+    d3 = [0x00, 0xFF, 0x00, 0xFF, 0xFF, 0x00, 0x1F]
+    await c.send(0, fr(0x000, d3)); assert await c.recv(0, 1) == [0]
+    await c.send(1, fr(0x7FF, [])); assert await c.recv(1, 1) == [0]; await c.clk(1300)
+    assert mon.frames[4:] == [(0x000, d3, True, True, True), (0x7FF, [], True, True, True)] and await heard(2) == [(0x000, d3), (0x7FF, [])]
+    # a frame from outside with one CRC bit wrong: the receiver stays silent and says so
+    ext.send(devices.can_bits(0x321, [9, 8, 7], spoil=6), c.cyc + 300); await c.clk(300 + 120 * 80)
+    assert mon.frames[6] == (0x321, [9, 8, 7], False, False, True) and (await c.flags()) & 2
+    assert await heard(1) == [(0x321, [9, 8, 7])]
+    assert not mon.errors and (await c.flags()) & 0x80 == 0
+    # no receiver: the frame goes out whole and nobody acknowledges
+    await c.kill(); await c.trace_setup(split=16); await c.go(L['tx_a'], 0); await c.clk(1400)
+    await c.send(0, fr(0x2AA, [0x42])); assert await c.recv(0, 1) == [1]; await c.clk(1300)
+    assert mon.frames[7] == (0x2AA, [0x42], True, False, True) and (await c.flags()) & 0x80 == 0
 
 @cocotb.test()
 async def spi_all_modes(dut):

@@ -55,6 +55,8 @@ The compiler is checked the way the chip is: against something independent. The 
 | Timeout on a stretched clock | a counter in every wait | a parent that waits, and a child that `usurp`s it on success |
 | USB clock recovery | a digital PLL | every edge kills the sampler and starts a new one |
 | Unknown baud rate | measure, divide | four receivers with four beliefs; framing errors kill the wrong ones |
+| Is the CAN bus free? | a counter that every dominant bit resets | a thread that waits eleven bits, and a watcher that takes its place at the first dominant bit |
+| Several CAN nodes | several controllers | the same program in several frames, each with its own pin: they arbitrate against each other |
 
 ## It remembers
 
@@ -79,17 +81,20 @@ More in [docs/TRACE.md](docs/TRACE.md).
 |---|---|---|
 | `uart.s` | 19 | full duplex |
 | `spi.s`, `spi_target.s` | 16, 13 | all four modes; a target that CS can cut off at any bit |
-| `i2c.s`, `i2c_target.s` | 61, 39 | clock stretching with a timeout; repeated START, abort in mid-byte |
+| `i2c.s`, `i2c_target.s` | 67, 39 | clock stretching with a timeout; repeated START, abort in mid-byte |
 | `eeprom.s` | 51 | a 24C02-style EEPROM, contents in data memory |
 | `eth.s` | 88 | 10BASE-T: Manchester, preamble, FCS made and checked, 1518-byte frames |
 | `usb_ls.s` | 94 | low-speed USB packets: NRZI, bit stuffing, CRC16, clock recovery |
+| `can.s` | 159 | CAN 2.0A at 500 kbit/s: transmitter with arbitration and retry, receiver with CRC check and acknowledge; stuffing and CRC-15 by the chip's bit engine |
+| `swd.s` | 111 | ARM Serial Wire Debug host: line reset, requests, ACK, turnarounds, parity |
 | `qspi.s` | 32 | quad SPI flash read, four data lines |
 | `jtag.s` | 14 | JTAG controller: any TMS/TDI sequence, TDO back |
 | `ps2.s` | 41 | PS/2 host, both directions, parity checked |
 | `autobaud.s` | 34 | finds the baud rate by racing four receivers |
 | `trig_nack.s` | 12 | a trace trigger |
+| `sv/*.sv` | 10 to 82 | compiled from SystemVerilog: UART, SPI, I2C, 1-Wire, WS2812 LED string, pulse-width meter, baud-rate race |
 
-Together they are 514 words, two more than the 512 the program memory holds, so all but any one of them are resident at once.
+The hand-written ones are 790 words together and the program memory holds 512, so the host loads the set it wants; a load is a few milliseconds over the host port.
 
 ## Status
 
@@ -97,8 +102,8 @@ Simulation, synthesis and layout. Nothing on silicon or an FPGA yet.
 
 | Check | Result |
 |---|---|
-| Protocols at the chip's pins (`test/`) | 21 tests, all passing (four run programs compiled from SystemVerilog, 1-Wire and a WS2812 LED string among them): the programs above against independent models, three protocols at once, on-chip self-test, trace trigger, record and replay |
-| Gate level | the protocol tests pass in CI on the netlist the layout flow produced, zero delay (18 of 18 on the 16-thread layout, 27 December; three tests were added after that run) |
+| Protocols at the chip's pins (`test/`) | 23 tests, all passing (four run programs compiled from SystemVerilog, 1-Wire and a WS2812 LED string among them): the programs above against independent models, three protocols at once, on-chip self-test, trace trigger, record and replay |
+| Gate level | the protocol tests pass in CI on the netlist the layout flow produced, zero delay (18 of 18 on the 16-thread layout, 27 December; five tests were added after that run) |
 | Lockstep with the reference model | 100,000 random programs on the RTL as it now stands (27 December): 9.1 million instructions compared one by one, 91 million cycles of pins, 4.0 million trace records, no difference. CI repeats 20,000 on every push at 16 and at 12 threads. Twice the test has found something: on 25 December a real bug in how an ending thread wakes a joining parent, and on 27 December that a thread 32 cycles behind loses its turn without the late flag saying so. Both are fixed and the test was rebuilt around what it had missed ([docs/VERIFICATION.md](docs/VERIFICATION.md)) |
 | Planted bugs, random (`tools/mutate.py`) | 28 of 40 caught by lockstep on 22 December. Of the 12 missed, 5 cannot change behaviour, 2 touch only a status flag or what happens after a late flag, 5 were gaps. Not rerun since the test was rebuilt |
 | Planted bugs, aimed at fork, cut, join, end and the late flag (`tools/planted.py`) | 18 of 18 caught, each within 400 random programs (rerun 27 December on the present RTL) |
@@ -115,6 +120,8 @@ The reference model (`tools/golden.py`) is deliberately not a model of the pipel
 
 - A pin reacts to a pin in about latency + 4 cycles. The SPI target is tested at 1.9 MHz, the controller at 2.5 MHz.
 - USB is at packet level. There is no enumeration or handshake logic yet.
+- CAN: standard identifiers and data frames only. The receiver times a whole frame from its first edge and does not resynchronise, so the two clocks may differ by 0.15 %; there are no error frames, and a disturbed frame is simply sent again.
+- SWD: the wire protocol. What is read and written is up to the host.
 - Threads that become ready at the same instant run in thread-number order.
 - The trace memory is 512 records. A fast bus is captured as a ring and read out afterwards.
 

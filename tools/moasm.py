@@ -166,7 +166,10 @@ def chains(words, origin=0):
     thread can resume. Raises on a loop that never lets time pass."""
     n = len(words); at = lambda pc: words[pc - origin] if 0 <= pc - origin < n else None
     starts = set(); edges = {}
-    rets = [pc + 1 for pc in range(origin, origin + n) if at(pc) >> 28 == 3 and at(pc) >> 14 & 15 == 13]
+    # a return goes back to after a call that used the same link register (bits 12:9 of both)
+    rets = {}
+    for pc in range(origin, origin + n):
+        if at(pc) >> 28 == 3 and at(pc) >> 14 & 15 == 13: rets.setdefault(at(pc) >> 9 & 15, []).append(pc + 1)
     SH = (0, 1, 2, 11, 12, 13, 14)                  # instructions with a loop field
     for pc in range(origin, origin + n):
         w = at(pc); op = w >> 28; am = 0 if op == 5 else w >> 25 & 7; aa = 0 if op == 5 else w >> 18 & 127
@@ -174,7 +177,7 @@ def chains(words, origin=0):
         lb = w >> 16 & 3 if op in SH else 0
         if lb: nx.append(pc - (0, 0, 1, 3)[lb])
         if op == 3:
-            c = w >> 14 & 15; nx = rets if c == 14 else [w & 511] if c in (0, 13) else nx + [w & 511]
+            c = w >> 14 & 15; nx = rets.get(w >> 9 & 15, []) if c == 14 else [w & 511] if c in (0, 13) else nx + [w & 511]
         if op == 7 and w >> 9 & 1: nx = [w & 511]
         if op == 6: starts.add(w & 511)
         nx = [x for x in nx if at(x) is not None]

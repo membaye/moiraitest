@@ -70,7 +70,7 @@ So of the planted bugs that matter, lockstep caught 28 of 34. The five gaps are 
 
 ## 3. Protocols at the pins, against independent models
 
-`test/test.py` drives the whole chip through its pins, host port included, in cocotb. The far end of each link is a Python model written from the protocol's rules, not from the firmware: a UART, an SPI device for all four modes, an I2C master and an I2C device that stretches the clock and hangs, a Manchester line with an FCS from `zlib`, a USB bit stream with stuffing and a CRC16 written from the USB 2.0 text, a quad SPI flash.
+`test/test.py` drives the whole chip through its pins, host port included, in cocotb. The far end of each link is a Python model written from the protocol's rules, not from the firmware: a UART, an SPI device for all four modes, an I2C master and an I2C device that stretches the clock and hangs, a Manchester line with an FCS from `zlib`, a USB bit stream with stuffing and a CRC16 written from the USB 2.0 text, a quad SPI flash, a CAN sender and bus monitor (its CRC-15 checked against a published worked frame), an SWD debug port, a 1-Wire device. The last three are in `tools/devices.py`. In the CAN test two transmitters and a receiver on the chip are three nodes on one bus with the model as the fourth: a frame alone; two frames started in the same instant, where the lower identifier goes on and the other is sent again afterwards; frames that are stuffed in every field; a frame from outside with a wrong CRC, which the receiver does not acknowledge; and a frame with no receiver.
 
 | Test | What it shows |
 |---|---|

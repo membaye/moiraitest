@@ -5,12 +5,14 @@
 | 22-26 Dec | **First layout.** Push, fix what the flow finds | GDS and precheck are green |
 | 27 Dec - 2 Jan | **Verilog in, protocol out.** Compile a subset of SystemVerilog testbench code (`fork`, `join_any`, `disable fork`, `@(posedge)`, `#`) to Moirai | The same `.sv` file gives the same waveform in Icarus and on the chip |
 | 27 Dec - 5 Jan | **Hardware.** FPGA run at 60 MHz against real parts | UART, SPI flash and an I2C sensor work |
-| 27 Dec - 7 Jan | The last two named protocols, as firmware only: CAN with arbitration, SWD | Each passes an independent model with no RTL change |
+| 27 Dec - 7 Jan | The last two named protocols, as firmware only: CAN with arbitration, SWD. **Done 27 Dec** (`fw/can.s`, `fw/swd.s`, tests `can_three_nodes`, `swd_host`) | Each passes an independent model with no RTL change |
 | **8 Jan** | **RTL freeze**, tagged | Layout green on the tag |
 | 9-13 Jan | Proofs: FIFO, trace pointers, "a killed thread never drives a pin again" | Run in CI |
 | 9-13 Jan | Host tools: trace viewer, replay with single-stepping | A recorded session can be stepped through from the command line |
 | 14-16 Jan | Write-up, waveforms, short video | Someone else can follow it cold |
 | 17 Jan | Submit, a day early | |
+
+Done on 27 December, thirteenth round: **CAN and SWD, as firmware, with no RTL change.** `fw/can.s` (159 words): a transmitter with arbitration and retry and a receiver with CRC check and acknowledge; the same transmitter in two frames and the receiver in a third are three nodes on three pins, tested on one bus with an independent sender and monitor as the fourth. `fw/swd.s` (111 words) against a model of a debug port. The layout with the late-flag line passed (73.5 / 45.5 / 112.0 MHz). 23 tests.
 
 Done on 27 December, twelfth round: **`main` holds the 75 MHz build**, green in every Action (commit `7300e1c`). **One line of RTL: anything that runs 31 or more cycles behind its time now raises the late flag.** Running compiled programs on the RTL raised the question of what exactly the chip promises when it is behind but touches no pin; letting lockstep compare past that point answered it in the first program tried (the thread pick compares ages in five bits, so a thread 32 behind loses its turn). The comparison now runs up to the flag instead of stopping at the first instruction `LAT` behind, and compares twice as many instructions per program. The hand-written autobaud program had been raising the flag at its start all along; its forks are now a few cycles apart and its test checks. `sv/ws2812.sv` (10 words) and `sv/onewire.sv` (35 words, with a device model shared by the checker and the RTL test) added; `fw/i2c.s` drains a write that was cut short.
 
