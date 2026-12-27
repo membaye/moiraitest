@@ -7,7 +7,7 @@
 import os, random, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import svcheck
+import svcheck, devices
 SV = os.path.join(HERE, '..', 'sv')
 RTL = os.path.exists(os.path.join(HERE, '..', 'sim', 'obj', 'sys_tb'))      # sh sim/build.sh: then the RTL runs each program too
 
@@ -72,6 +72,10 @@ def cases():
         ev, t = uart_stream([R.randrange(256) for _ in range(10)], bit, gap=bit * 3)
         yield 'autobaud', f'a line at {name} baud', dict(cycles=t + 2000, pins={'rx': ev})
     yield 'ws2812', 'three LEDs, then a pause', dict(cycles=9000, host={'0': [0xff, 0x00, 0xa5, 0x12, 0x34, 0x56, 0x80, 0x01, 0x7e]})
+    # reset, the read-ROM command, eight bytes back, reset again; then the same with nothing on the wire
+    ROM = [0x28, 0xff, 0x4b, 0x46, 0x92, 0x16, 0x03, 0x5c]
+    yield 'onewire', 'read a device\'s ROM', dict(cycles=425000, host={'0': [0, 1, 0x33] + [2] * 8 + [0]}), devices.OneWireDevice(ROM)
+    yield 'onewire', 'nobody on the wire', dict(cycles=95000, host={'0': [0, 1, 0x33, 0]})
     # a write, a read, an address nobody answers, then a target that never lets go of the clock
     yield 'i2c', 'write, read, no answer', dict(cycles=52000, host={'0': [3, 0xa0, 0x12, 0xef, 3, 0xa1, 2, 0x42, 0x99, 2, 0xa0, 0x77]}), I2CTarget([0x3c, 0x81])
     yield 'i2c', 'the clock held low', dict(cycles=75000, host={'0': [3, 0xa0, 0x55, 0x66]}), I2CTarget([], hang_after=1)
@@ -82,6 +86,8 @@ def main():
         r = svcheck.check(os.path.join(SV, name + '.sv'), stim, device=dev[0] if dev else None, rtl=RTL)
         if dev and name == 'i2c' and not dev[0].hang_after and dev[0].mem != [0x12, 0xef, 0x77]:
             r['ok'] = False; r['mismatch'] = f'the target was written {dev[0].mem}'; r['races'] = 0
+        if dev and name == 'onewire' and (dev[0].got != [0x33] or dev[0].resets != 2 or dev[0].out):
+            r['ok'] = False; r['mismatch'] = f'the device saw commands {dev[0].got}, {dev[0].resets} resets'; r['races'] = 0
         verdict = 'same' if r['ok'] else ('AMBIGUOUS: ' if r['races'] else 'MISMATCH: ') + r['mismatch']
         if RTL and r['ok']: verdict += f"; RTL too (to cycle {r['rtl']['end']:,}, longest lag {r['rtl']['lag']}, estimated {r['lag']})"
         print(f"{name:<9} {what:<22} {r['words']:>3} words  {r['cycles']:>7,} cycles  {r['changes']:>4} pin changes  {r['puts']:>3} host records  {verdict}")

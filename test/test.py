@@ -100,6 +100,22 @@ async def systemverilog_programs(dut):
         assert (await c.flags()) & 0xE0 == 0
 
 @cocotb.test()
+async def onewire_from_systemverilog(dut):
+    """sv/onewire.sv on one open-drain pin, against a device that answers the read-ROM command (tools/devices.py)."""
+    import devices
+    c = Chip(dut); await c.start(lat=16); rom = [0x28, 0xff, 0x4b, 0x46, 0x92, 0x16, 0x03, 0x5c]; US = 8
+    await c.load_sv('onewire', US=US); await c.go(0); await c.clk(50)
+    await c.send(0, [0]); assert await c.recv(0, 1) == [0]                  # nothing on the wire: no presence pulse
+    dev = devices.OneWireDevice(rom, us=US)
+    def wire():
+        d = dev(c.cyc, {'dq': c.chip & (c.ext | ~c.exten) & 1}); c.drive(0, None if d['dq'] else 0)
+    c.hooks = [wire]
+    await c.send(0, [0]); assert await c.recv(0, 1) == [1]
+    await c.send(0, [1, 0x33] + [2] * 8); assert await c.recv(0, 8) == rom and dev.got == [0x33]
+    await c.send(0, [0, 1, 0x55, 2]); assert await c.recv(0, 2) == [1, 0xff] and dev.got[:2] == [0x33, 0x55]   # a command it does not know: silence
+    assert (await c.flags()) & 0xE0 == 0
+
+@cocotb.test()
 async def spi_all_modes(dut):
     c = Chip(dut); await c.start(lat=11); R = random.Random(1)
     for mode, (A, B, IDLE) in enumerate([(0, 1, 0), (1, 0, 0), (1, 0, 1), (0, 1, 1)]):
@@ -223,7 +239,8 @@ async def i2c_controller_body(dut, sv):
     await c.go(L['ctrl']); await c.clk(50)
     await c.send(0, [3, 0xA0, 0x12, 0xEF]); assert await c.recv(0, 1) == [0]; assert s['mem'] == [0x12, 0xEF]
     await c.send(0, [3, 0xA1]); assert await c.recv(0, 3) == [0x3C, 0x81, 0]
-    await c.send(0, [2, 0x42] + [0x99] * sv); assert await c.recv(0, 1) == [1]   # nobody home (the compiled one takes the unsent byte off the queue)
+    await c.send(0, [2, 0x42, 0x99]); assert await c.recv(0, 1) == [1]      # nobody home: the unsent byte is taken off the queue
+    await c.send(0, [2, 0xA0, 0x77]); assert await c.recv(0, 1) == [0]; assert s['mem'] == [0x12, 0xEF, 0x77]
     s['hang'] = True                                                        # clock held low for good
     await c.kill(); await c.go(L['ctrl']); await c.clk(50)
     await c.send(0, [2, 0xA0, 0x55]); assert await c.recv(0, 1) == [2]

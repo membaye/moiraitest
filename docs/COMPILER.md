@@ -51,7 +51,8 @@ meter that blinks a pin beside its main loop (11 words, `join_none` and
 `fork ... join_any`, each in its own frame, the first to finish taking over;
 an I2C controller (82 words) on two open-drain pins that it both drives
 and reads, with a time limit written as a `fork ... join_any` between the
-transfer and a delay; and a WS2812 LED string driver (10 words).
+transfer and a delay; a WS2812 LED string driver (10 words); and a 1-Wire
+controller (35 words) on one open-drain pin.
 
 ## What maps to what
 
@@ -215,13 +216,15 @@ the way the lockstep tests do it: every instruction (thread, place, a hash
 of all registers and state), every pin in every cycle, every host record.
 
 A two-port pin is a bus with a pull-up. The other end of it can be a model
-written in Python (an I2C target, in `tools/svtest.py`) that answers the chip
+written in Python (an I2C target in `tools/svtest.py`, a 1-Wire device in
+`tools/devices.py`) that answers the chip
 model cycle by cycle; what it did is recorded and replayed to the simulator,
 so one model of the device serves both.
 
-- `tools/svtest.py`: the six programs in `sv/` on eleven stimuli: the autobaud
+- `tools/svtest.py`: the seven programs in `sv/` on thirteen stimuli: the autobaud
   race at four line speeds, the I2C controller writing, reading, being refused
-  and timing out against a target that holds the clock. All the same, in all
+  and timing out against a target that holds the clock, the 1-Wire controller
+  reading a device's ROM and finding nobody. All the same, in all
   three, over the whole run.
 - `tools/svfuzz.py`: programs written at random from the subset. The
   generator keeps to what Verilog defines: threads running side by side own
@@ -231,16 +234,17 @@ so one model of the device serves both.
   must then be reported as overrunning. Results are in [VERIFICATION.md](VERIFICATION.md).
 - Four deliberately wrong compilations of the UART (a delay form, a pin
   level, a push flag, a loop count) are each caught.
-- Three tests in `test/test.py` run all six compiled programs on the RTL
+- Four tests in `test/test.py` run all seven compiled programs on the RTL
   through the chip's own host port, and check that the late flag stays down:
   `uart_from_systemverilog` against the same bit-level UART model as the
   hand-written program, `systemverilog_programs` with the SPI controller
   against a responding target, the LED string driver read back from its
   pulse widths, the pulse-width meter and the baud-rate race at two line
-  speeds, and `i2c_from_systemverilog`, the hand-written I2C
-  controller's test with the compiled one in its place.
+  speeds, `i2c_from_systemverilog`, the hand-written I2C controller's test
+  with the compiled one in its place, and `onewire_from_systemverilog`
+  against the same device model the checker uses (`tools/devices.py`).
 
 What this does not check: programs outside what the generator writes. Half
 its programs have a two-port pin, sometimes open-drain, with the other end
 pulling it low at random; none has a device that answers, which only the I2C
-example has.
+and 1-Wire examples have.

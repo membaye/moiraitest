@@ -1,13 +1,16 @@
 // I2C controller.  Host sends: n, address byte, then n-1 data bytes for a write.
 // Reply: data bytes for a read, then status (0 ok, 1 no ACK, 2 timed out).
+// A write that is refused or times out part way has bytes left in the queue;
+// they are taken off it, so the next byte is the next transfer's count.
 .pin SCL 0
 .pin SDA 1
 .equ Q 75                       // half a bit at 400 kHz
 .equ LIMIT 60000                // 1 ms: a target may stretch the clock, not hang us
 ctrl:   ldi  r7, Q
         pin  SCL=z, SDA=z
-next:   pop  r5, 0
+next:   pop  r5, 0             // r5: bytes of this transfer the host has still to hand over
         and  r5, 0xff
+        ldi  r2, 0
         ldi  r4, LIMIT
         spin job
         nop              #r4    // the job usurps this thread when it finishes
@@ -15,28 +18,33 @@ next:   pop  r5, 0
         ldi  r3, 2
         pin  SCL=z, SDA=z
         push r3, 0
-        jmp  next
+fin:    jb0  r2, next           // a read has nothing more queued
+drain:  jz   r5, next
+        pop  r0, 0
+        sub  r5, 1       #8
+        jmp  drain
 
 job:    pin  SDA=0       #r7    // START
         pin  SCL=0       #r7/2
         pop  r0, 0
+        sub  r5, 1
         mov  r2, r0
         call r6, send
         jt   nack
-        djnz r5, more
-        jmp  good
-more:   jb0  r2, rd
+        jz   r5, good
+        jb0  r2, rd
 wr:     pop  r0, 0
+        sub  r5, 1
         call r6, send
         jt   nack
-        djnz r5, wr
+        jnz  r5, wr
 good:   ldi  r3, 0
 stop:   pin  SDA=0       #r7
         pin  SCL=z       @hi SCL
         nop              #r7
         pin  SDA=z       #r7
         push r3, 0
-        usurp next
+        usurp fin
 nack:   ldi  r3, 1
         jmp  stop
 rd:     pin  SDA=z
