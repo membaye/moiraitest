@@ -49,9 +49,9 @@ That file compiles to the same 23 instructions as the hand-written
 meter that blinks a pin beside its main loop (11 words, `join_none` and
 `$time`), the baud-rate race (42 words): four calls of one task in a
 `fork ... join_any`, each in its own frame, the first to finish taking over;
-and an I2C controller (82 words) on two open-drain pins that it both drives
+an I2C controller (82 words) on two open-drain pins that it both drives
 and reads, with a time limit written as a `fork ... join_any` between the
-transfer and a delay.
+transfer and a delay; and a WS2812 LED string driver (10 words).
 
 ## What maps to what
 
@@ -178,24 +178,25 @@ The random tests found each of these.
    16 bits: `#(t + t/2)` wraps past 65535 on the chip and not in a simulator,
    and only one that can go below zero is refused.
 12. **The time budget.** A simulator does any amount of work in no time. The
-   chip runs one instruction per clock cycle, and keeps its promises (order,
-   pins on time, reads from the pin history) only while no instruction runs
-   `LAT` or more cycles after its own time: at most 16. A thread's first
-   instruction of an instant runs 3 cycles late, each further one a cycle
-   later, and all threads share the one processor, so about a dozen
-   instructions fit in one instant, counting every thread that is awake in
-   it. A delay shorter than the backlog does not clear it: `#1` after ten
-   instructions leaves the chip nine behind. Past the limit the chip raises
-   its late flag when a pin is touched, and the order of threads is no longer
-   promised. The compiler cannot see this (it depends on which threads meet),
-   so the checker measures it: with the RTL built, the RTL's own lag; without,
-   an estimate. A program that agrees with the simulator but overruns is
-   reported with the time and the word. The cures are in the source: a few
-   cycles between two pieces of work (`sv/autobaud.sv` waits 8 cycles before
-   reporting), branches of a fork started a few cycles apart (above), a
-   transfer's bookkeeping moved to where the protocol is idle (`sv/i2c.sv`).
-   Both the autobaud race and the I2C controller overran as first written;
-   the UART and SPI programs never did.
+   chip runs one instruction per clock cycle, the first of an instant 3
+   cycles after its time and each further one a cycle later, and all threads
+   share the one processor. It keeps its promises while a pin write runs
+   less than `LAT` cycles (at most 16) after its own time, a pin read or wait
+   no more than 15, and nothing 31 or more; past any of these it raises its
+   late flag (ISA.md, "Order and latency"). So about a dozen instructions
+   fit between a thread waking and its pin write, counting every thread
+   awake in that instant, and two dozen of pure arithmetic. A delay shorter
+   than the backlog does not clear it: `#1` after ten instructions leaves the
+   chip nine behind. The compiler cannot see this (it depends on which
+   threads meet), so the checker measures it: with the RTL built, the RTL
+   raises its flag; without, an estimate. A program that agrees with the
+   simulator but overruns is reported with the time and the word. The cures
+   are in the source: a few cycles between two pieces of work
+   (`sv/autobaud.sv` waits 8 cycles before reporting), branches of a fork
+   started a few cycles apart (above), a transfer's bookkeeping moved to
+   where the protocol is idle (`sv/i2c.sv`). Both the autobaud race and the
+   I2C controller overran as first written; the UART and SPI programs never
+   did.
 
 ## How it is checked
 
@@ -218,7 +219,7 @@ written in Python (an I2C target, in `tools/svtest.py`) that answers the chip
 model cycle by cycle; what it did is recorded and replayed to the simulator,
 so one model of the device serves both.
 
-- `tools/svtest.py`: the five programs in `sv/` on ten stimuli: the autobaud
+- `tools/svtest.py`: the six programs in `sv/` on eleven stimuli: the autobaud
   race at four line speeds, the I2C controller writing, reading, being refused
   and timing out against a target that holds the clock. All the same, in all
   three, over the whole run.
@@ -226,16 +227,17 @@ so one model of the device serves both.
   generator keeps to what Verilog defines: threads running side by side own
   different pins, variables and channels, and the branches of a `join_any`
   move in time steps that cannot coincide. Three in four are written to stay
-  inside the time budget; the rest are left to overrun, and must be reported
-  as overrunning. Results are in [VERIFICATION.md](VERIFICATION.md).
+  inside the time budget; the rest are left to overrun if they will, and
+  must then be reported as overrunning. Results are in [VERIFICATION.md](VERIFICATION.md).
 - Four deliberately wrong compilations of the UART (a delay form, a pin
   level, a push flag, a loop count) are each caught.
-- Three tests in `test/test.py` run all five compiled programs on the RTL
+- Three tests in `test/test.py` run all six compiled programs on the RTL
   through the chip's own host port, and check that the late flag stays down:
   `uart_from_systemverilog` against the same bit-level UART model as the
   hand-written program, `systemverilog_programs` with the SPI controller
-  against a responding target, the pulse-width meter and the baud-rate race
-  at two line speeds, and `i2c_from_systemverilog`, the hand-written I2C
+  against a responding target, the LED string driver read back from its
+  pulse widths, the pulse-width meter and the baud-rate race at two line
+  speeds, and `i2c_from_systemverilog`, the hand-written I2C
   controller's test with the compiled one in its place.
 
 What this does not check: programs outside what the generator writes. Half

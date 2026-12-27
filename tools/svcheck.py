@@ -31,7 +31,7 @@ class Watched(golden.Golden):
     """The reference model, noting reads of a pin in the cycle it changes by a thread that did not wake on an edge there."""
     def __init__(s, *a, **k):
         super().__init__(*a, **k); s.edge_woken = {}; s.blocked = set(); s.races = []; s.changed = 0
-        s.real = 0; s.pen = 0; s.maxlag = 0; s.worst = None; s.lastk = None; s.lag_any = 0; s.worst_any = None
+        s.real = 0; s.pen = 0; s.maxlag = 0; s.worst = None; s.lastk = None; s.lag_any = 0; s.worst_any = None; s.lag_read = 0; s.worst_read = None
     def step(s, k, T):
         h = s.th[k]; w = s.prog[h.pc]; op = w >> 28; lo = w & 0x3ffff; f = h.f
         if k in s.blocked: s.blocked.discard(k); s.edge_woken[k] = T
@@ -47,12 +47,14 @@ class Watched(golden.Golden):
                 if s.changed >> p & 1: s.races.append((T, p, h.pc))
         # When would the chip run this?  One instruction a cycle, the first of an instant three cycles after its
         # time, one more after a branch it guessed wrongly (the rule of moasm.chains) and when it changes thread.
-        # The chip keeps its promises (order by time and thread, pins on time, reads from the history) only while
-        # every instruction runs less than LAT cycles after its own time.  The reference model has no such clock,
-        # so the lag is estimated here; with the RTL at hand, run_rtl gives the real one.
-        real = max(s.real + 1 + s.pen + (k != s.lastk), T + 3); pc = h.pc; s.lastk = k
-        if (op in (0, 1, 11, 13) or (op == 14 and not lo >> 5 & 1)) and real - T > s.maxlag: s.maxlag = real - T; s.worst = (T, pc)
-        if real - T > s.lag_any: s.lag_any = real - T; s.worst_any = (T, pc)
+        # The chip keeps its promises while a pin write runs less than LAT cycles after its own time, a pin read or
+        # wait no more than 15, and nothing 31 or more; past any of these it raises its late flag.  The reference
+        # model has no such clock, so the lag is estimated here; with the RTL at hand, run_rtl gives the real one.
+        real = max(s.real + 1 + s.pen + (k != s.lastk), T + 3); pc = h.pc; s.lastk = k; lag = real - T
+        if (op in (0, 1, 11, 13) or (op == 14 and not lo >> 5 & 1)) and lag > s.maxlag: s.maxlag = lag; s.worst = (T, pc)
+        if (op in (2, 12) or (op == 14 and lo >> 5 & 1) or (op == 3 and (lo >> 14) in (5, 6)) or am in (2, 3, 4, 5, 6)) and lag > s.lag_read:
+            s.lag_read = lag; s.worst_read = (T, pc)
+        if lag > s.lag_any: s.lag_any = lag; s.worst_any = (T, pc)
         r = super().step(k, T)
         c = w >> 14 & 15; tgt = w & 511; guess = pc + 1
         if op == 3 and c != 14 and (c in (0, 13) or tgt <= pc): guess = tgt
@@ -204,18 +206,21 @@ def check(src, stim, lat=None, keep=None, device=None, rtl=False):
     if res['mismatch'] and g.races: res['first_race'] = g.races[0]
     # Is the chip quick enough for this run?  With the RTL at hand, the RTL says; without, the estimate, with two
     # cycles in hand (it has been up to two short of the RTL's own count).
-    res['lag'] = g.lag_any; late = g.lag_any + 2 >= lat; where = f'around time {g.worst_any[0]}, word {g.worst_any[1]}' if g.worst_any else ''
+    res['lag'] = g.lag_any; where = ''
+    for what, lagv, at, limit in (('a pin write', g.maxlag, g.worst, lat), ('a pin read', g.lag_read, g.worst_read, 16), ('an instruction', g.lag_any, g.worst_any, 31)):
+        if lagv + 2 >= limit and not where: where = f'{what} about {lagv} cycles behind around time {at[0]}, word {at[1]} (the limit there is {limit})'
+    late = bool(where)
     if rtl:
         err, over, lag, end = run_rtl(p.words, m, stim, lat, g.seen)
         res['rtl'] = dict(err=err, over=over, lag=lag, end=end); late = over >= 0 and end < stim['cycles']
-        if late: where = f'at cycle {end}' + (f' (the estimate: {where})' if g.lag_any + 2 >= lat else '')
+        if late: where = f'the RTL raises its late flag at cycle {end}' + (f'; the estimate: {where}' if where else '')
         # lockstep compares instructions, pins and records up to the point where the RTL fell behind; what is left in
         # the trace memory at the very end of a run that overran is not something the model can account for
         if err and late and err.startswith('ring'): err = None
         if err: res['mismatch'] = 'the RTL and the reference model: ' + err; g.races = []; res['races'] = 0; late = False
     if res['mismatch'] is None and late:
-        res['mismatch'] = (f'the source and the compiled program agree, but the chip would fall {max(g.lag_any, lat)} or more cycles behind {where}: '
-                           f'more work at one time than the longest latency, 16, allows'); res['late'] = True; g.races = []; res['races'] = 0
+        res['mismatch'] = f'the source and the compiled program agree, but the chip has more work at one time than it can do in time: {where}'
+        res['late'] = True; g.races = []; res['races'] = 0
     res['ok'] = res['mismatch'] is None
     return res
 

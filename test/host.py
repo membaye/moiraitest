@@ -23,7 +23,7 @@ class Chip:
         cocotb.start_soon(Clock(d.clk, 16666, 'ps').start())
         await ClockCycles(d.clk, 5); await FallingEdge(d.clk); d.rst_n.value = 1; await ClockCycles(d.clk, 3)
         cocotb.start_soon(s._pads())
-        await s.wr(1, [lat]); await s.wr(2, [od])
+        await s.wr(1, [lat]); await s.wr(2, [od]); s.lat = lat
     async def _pads(s):
         """Every pad has a pull-up. A chip-driven or externally driven 0 wins (wired-AND)."""
         d = s.d; s.cyc = 0
@@ -33,6 +33,10 @@ class Chip:
             s.chip = (o | ~oe) & 0xff
             s.uo = bits(d.uo_out)
             if os.environ.get('LATE') and int(d.user_project.sys.core.ev_late.value): print('LATE at', s.cyc, s.trail[-8:])
+            if os.environ.get('LAGS'):                       # LAGS=1 make: how far behind does each test let the chip fall?
+                k = d.user_project.sys.core
+                if int(k.xv.value) and int(k.lag.value) > getattr(s, 'worst', 2):
+                    s.worst = int(k.lag.value); print(f'LAG {s.worst} of {s.lat} at cycle {s.cyc}, thread {int(k.xth.value)}, word {int(k.xpc.value)}')
             if os.environ.get('LATE'):
                 k = d.user_project.sys.core; s.trail = getattr(s, 'trail', [])[-30:]
                 if int(k.xv.value): s.trail.append((s.cyc, int(k.xth.value), hex(int(k.xpc.value)), int(k.lag.value)))
@@ -116,3 +120,6 @@ class Chip:
         out = q[:n]; del q[:n]
         return out
     async def flags(s): return (await s.rd(1))[0]
+    async def lag(s):
+        """The largest number of cycles an instruction has run behind its own time since the flags were cleared."""
+        return (await s.rd(7))[0]

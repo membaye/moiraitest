@@ -61,7 +61,13 @@ Wide I/O puts bit `d` of the group on pin `p + d`. With `msb` the group comes fr
 
 ## Order and latency
 
-Ready threads run in order of (time, thread number), each until it moves time. Output reaches the pin `LAT` cycles after its logical time (host register 1, maximum 16). An instruction runs at lag 3 or more. If the lag reaches `LAT`, or an input is asked for that is older than the 16-cycle history, the late flag is set.
+Ready threads run in order of (time, thread number), each until it moves time. Output reaches the pin `LAT` cycles after its logical time (host register 1, maximum 16). The chip runs one instruction per clock cycle, and an instruction runs 3 or more cycles after its own time (its lag). The late flag is set when:
+
+- a pin write runs `LAT` or more cycles after its time (it has missed its slot, and takes the next one);
+- a pin read or a wait runs more than 15 cycles after its time (16 for an edge wait): the history does not go back further;
+- anything at all runs 31 or more cycles after its time: past that, the order of threads is no longer promised.
+
+While the flag is down, everything the program does at its pins and to the host is exactly what an ideal machine would do, one that runs every thread in no time. That is what the lockstep tests compare against.
 
 `moasm.py -l` prints the smallest `LAT` for a program running alone. It assumes the thread starts each instant on time; with several busy threads, allow for the sum of what can coincide. Host register 7 gives the largest lag seen since the flags were last cleared, so the margin can be measured.
 

@@ -71,6 +71,7 @@ def cases():
     for bit, name in ((523, '115200'), (1045, '57600'), (3120, '19200'), (6260, '9600')):
         ev, t = uart_stream([R.randrange(256) for _ in range(10)], bit, gap=bit * 3)
         yield 'autobaud', f'a line at {name} baud', dict(cycles=t + 2000, pins={'rx': ev})
+    yield 'ws2812', 'three LEDs, then a pause', dict(cycles=9000, host={'0': [0xff, 0x00, 0xa5, 0x12, 0x34, 0x56, 0x80, 0x01, 0x7e]})
     # a write, a read, an address nobody answers, then a target that never lets go of the clock
     yield 'i2c', 'write, read, no answer', dict(cycles=52000, host={'0': [3, 0xa0, 0x12, 0xef, 3, 0xa1, 2, 0x42, 0x99, 2, 0xa0, 0x77]}), I2CTarget([0x3c, 0x81])
     yield 'i2c', 'the clock held low', dict(cycles=75000, host={'0': [3, 0xa0, 0x55, 0x66]}), I2CTarget([], hang_after=1)

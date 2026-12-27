@@ -6,9 +6,9 @@
 .equ H1 3125
 .equ H2 1042
 .equ H3 521
-judge:  spin h0, 0
-        spin h1, 1
-        spin h2, 2
+judge:  spin h0, 0       #12         // a few cycles apart: four threads setting off in one
+        spin h1, 1       #12         // instant would still be reading the line 30 cycles later,
+        spin h2, 2       #12         // which is further back than the pin history goes
         spin h3, 3
         nop              join        // everyone died: try again
         jmp  judge

@@ -49,7 +49,7 @@ async def uart_from_systemverilog(dut):
 
 @cocotb.test()
 async def systemverilog_programs(dut):
-    """Three more programs compiled from sv/: the SPI controller, the pulse-width meter and the baud-rate race."""
+    """Four more programs compiled from sv/: the SPI controller, the LED string driver, the pulse-width meter and the baud-rate race."""
     c = Chip(dut); await c.start(lat=15); R = random.Random(5)
     # SPI, mode 0, against a target that shifts on the falling edge and samples on the rising one
     await c.load_sv('spi', HALF=12); await c.go(0); await c.clk(60)
@@ -67,6 +67,19 @@ async def systemverilog_programs(dut):
     c.hooks = [dev]
     await c.send(0, [5] + tx); r = await c.recv(0, 5); await c.clk(80)
     assert got == tx and r == reply, (got, tx, r, reply); c.hooks = []
+    assert (await c.flags()) & 0xE0 == 0
+    # WS2812: nine bytes for three LEDs, read back from the widths of the high pulses on uo[0]
+    await c.kill(); await c.load_sv('ws2812'); await c.go(0); await c.clk(100)
+    px = [R.randrange(256) for _ in range(9)]; seen = []; w = dict(hi=0, per=0, was=0)
+    def led():
+        v = c.uo & 1; w['per'] += 1
+        if v: w['hi'] += 1
+        if v and not w['was']: seen.append([0, w['per']]); w['hi'] = 1; w['per'] = 0
+        if not v and w['was']: seen[-1][0] = w['hi']
+        w['was'] = v
+    c.hooks = [led]; await c.send(0, px); await c.clk(9 * 8 * 75 + 400); c.hooks = []
+    assert len(seen) == 72 and all(h in (24, 48) for h, _ in seen) and all(p == 75 for _, p in seen[1:]), seen[:6]
+    assert [sum((seen[8 * i + k][0] == 48) << (7 - k) for k in range(8)) for i in range(9)] == px
     assert (await c.flags()) & 0xE0 == 0
     # pulse widths on ui[0], reported as 16-bit words, while uio[0] blinks
     await c.kill(); c.set_ui(0, 0); await c.load_sv('width'); await c.go(0); await c.clk(40)
@@ -304,6 +317,7 @@ async def autobaud_by_race(dut):
         await uart_send(c, 0, text[:14], H[k]); await c.poll(); n = [len(c.q[i]) for i in range(4)]
         assert [i for i in range(4) if n[i]] == [k], (k, n)
         got = bytes(await c.recv(k, n[k])); assert text[:14].endswith(got) and len(got) >= 8, got
+        assert (await c.flags()) & 0x80 == 0
 
 @cocotb.test()
 async def three_at_once(dut):

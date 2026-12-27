@@ -52,7 +52,9 @@ def subseq(a, b):
 def compare(sim, c, stats=None):
     """Returns (error text or None, model, cycles compared)."""
     r = sim.run(c); cyc = len(c.pins); t0 = c.t0; st = stats if stats is not None else collections.Counter()
-    end = r['over'] - c.lat - 2 if r['over'] >= 0 else cyc - 24
+    # A run that never goes late is compared to 40 cycles from its end: an instruction may run up to 30 cycles after
+    # its own time, and the last ones of the run must have run before the run stops.
+    end = r['over'] - c.lat - 2 if r['over'] >= 0 else cyc - 40
     g = Golden(c.prog, c.lat, c.od, nt=NT, tx=c.tx, det=c.det, mark=c.mark, mem=c.mem, init=c.init)
     # With a trace ring in the upper half of the memory, a thread that reads or writes there meets records
     # whose arrival depends on the physical cycle, which the model does not have.  Compare up to that instant.
@@ -179,7 +181,7 @@ def compare(sim, c, stats=None):
             if not subseq(have, exp): return f'ring, source {name}: {have[:4]} is not part of {exp[:4]}', g, end
         else:
             tail = exp[len(have):]                                 # only the very last may not be written yet
-            if have != exp[:len(have)] or len(tail) > (2 if name == 'T' else 0) and tail[0][0] < t0 + cyc - 12:
+            if have != exp[:len(have)] or len(tail) > (2 if name == 'T' else 0) and tail[0][0] < t0 + end - 4:
                 k = next((i for i, (x, y) in enumerate(zip(have, exp)) if x != y), len(have))
                 return f'ring, source {name}, record {k}: chip {have[k:k+3]} model {exp[k:k+3]}', g, end
         st['ring records'] += len(have)
@@ -347,7 +349,7 @@ def campaign(n, seed, cyc=1500, verbose=True):
         c = make(f'{seed}/{i}', cyc)
         try: err, g, end = compare(sim, c, st)
         except Livelock: st['zero-time loop'] += 1; continue
-        st['overran' if end < cyc - 24 else 'full length'] += 1; st['instructions'] += g.steps
+        st['overran' if end < cyc - 40 else 'full length'] += 1; st['instructions'] += g.steps
         if c.fam: st['family programs'] += 1; st['family instructions'] += g.steps
         st['cycles compared'] += max(0, end); st['forks failed'] += g.spinfail
         cov.update(g.cov)

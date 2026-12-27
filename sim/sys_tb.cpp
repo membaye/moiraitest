@@ -67,10 +67,12 @@ int main(int, char**) {
         uint32_t am = o == 5 ? 0 : ir >> 25 & 7, cnd = ir >> 14 & 15;
         if (lag > 15 && (o == 2 || o == 12 || (o == 14 && (ir >> 5 & 1)) || (o == 3 && (cnd == 5 || cnd == 6)))) owe_late = true;
         if ((am >= 2 && am <= 4 && lag > 16) || ((am == 5 || am == 6) && lag > 15)) owe_late = true;
+        // and so must anything 31 or more behind: past that the pick, which compares ages in five bits, can go wrong
+        if (lag >= 31) owe_late = true;
         // an instruction may be tried again, but not for ever
         spin = CORE(retry) ? spin + 1 : 0;
         if (spin == 200) log(11u << 28 | 0, c);
-        if (over < 0 && lag >= lat) over = (int)(c - lag + lat);
+        if (over < 0 && owe_late) over = (int)(c - lag + lat);     // the chip and the model are compared up to here
         if (CORE(fx)) {
           // what this instruction is about to see: who runs, where, and a hash of all architectural state
           uint32_t f = CORE(xf), h = 0;

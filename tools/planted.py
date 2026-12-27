@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 F = 'moirai_core.v'
 BUGS = [
+ ('a thread 31 cycles behind raises no flag',              "if (lag == 5'd31) ev_late <= 1'b1;", ""),
  ('an end that also forks still wakes the joiner',        "other = do_spin & any_free;", "other = 1'b0;"),
  ('an end that also cuts counts the threads it cut',      " && !victims[k] && anc[k][a]", " && anc[k][a]"),
  ('a join that also forks does not see the child',        "(desc == {NT{1'b0}} & ~(do_spin & any_free))", "(desc == {NT{1'b0}})"),

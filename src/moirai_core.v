@@ -73,7 +73,7 @@ module moirai_core #(
     output wire [15:0] dm_d,
     input  wire        dm_put_free,
     // status
-    output reg         ev_late,     // an effect missed its slot, or history ran out
+    output reg         ev_late,     // an effect missed its slot, history ran out, or a thread fell 31 cycles behind
     output reg         ev_spin,     // SPIN with no free thread
     output reg  [3:0]  sig,         // SIG pulses
     output wire [NT-1:0] active,
@@ -635,6 +635,9 @@ module moirai_core #(
         if ((is_out | is_wout | pin_wr) & late) ev_late <= 1'b1;
         if ((is_in | is_win | is_jpin) & lag > 5'd15) ev_late <= 1'b1;
         if (is_w & (lag > 5'd16 | ((am == A_HI | am == A_LO) & lag > 5'd15))) ev_late <= 1'b1;
+        // The pick compares ages in five bits.  A thread 32 cycles behind would look young again and lose its
+        // turn, so anything that runs 31 or more behind is reported, whatever it does.
+        if (lag == 5'd31) ev_late <= 1'b1;
         if (lag > max_lag & ~clr_stat) max_lag <= lag;
       end
 
