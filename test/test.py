@@ -150,8 +150,10 @@ async def can_three_nodes(dut):
     c = Chip(dut); await c.start(od=7, lat=16); L = await c.load('can')
     await c.trace_setup(split=16)                # the transmitters keep their frames in the first 16 words of the memory
     mon = devices.CanMonitor(); ext = devices.CanSender()
+    wave = [] if os.environ.get('CANWAVE') else None          # CANWAVE=file: every cycle of the bus, for tools/canwave.py
     def bus():                                   # three open-drain pins and the outside sender on one wire
         v = int(c.chip & 7 == 7) & ext(c.cyc); mon(c.cyc, v)
+        if wave is not None: wave.append((c.cyc, c.chip & 7, ext(c.cyc), v))
         for k in range(3): c.drive(k, None if v else 0)
     c.hooks = [bus]
     fr = lambda ident, data: [ident << 5 >> 8, ident << 5 & 255, len(data)] + data
@@ -172,6 +174,8 @@ async def can_three_nodes(dut):
     assert await c.recv(1, 1) == [0] and await c.recv(0, 1) == [0]; await c.clk(1300)
     assert mon.frames[1:] == [(0x7A5, d2, True, True, True), (0x659, db, True, True, True), (0x65A, da, True, True, True)], mon.frames
     assert await heard(3) == [(0x7A5, d2), (0x659, db), (0x65A, da)]
+    if wave is not None:
+        open(os.environ['CANWAVE'], 'w').write(''.join(f'{a} {b} {x} {v}\n' for a, b, x, v in wave)); wave = None
     assert (await c.flags()) & 0x8F == 0x05      # sig 1 from the receiver, sig 4 from the node that lost; not late
     # every field full of stuff bits, and an empty frame
     d3 = [0x00, 0xFF, 0x00, 0xFF, 0xFF, 0x00, 0x1F]
