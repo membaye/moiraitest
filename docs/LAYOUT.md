@@ -1,17 +1,45 @@
 # Layout: what the flow has told us so far
 
 Nothing here is a result on silicon. The full 16-thread build passes the layout
-flow, the Tiny Tapeout precheck and the gate-level tests in CI. The settings
-checked in give 75.1 MHz at the typical corner (commit `a69437e`, 27 December);
-the first build to pass everything was `2ffdfeb` at 68.0 MHz. This page records
-what each layout run measured, what was changed because of it, and how to run
-the next experiment. The newest runs are first.
+flow, the Tiny Tapeout precheck and the gate-level tests in CI. The RTL as it
+stands gives 73.5 MHz at the typical corner (commit `24e3524`, 27 December).
+This page records what each layout run measured, what was changed because of
+it, and how to run the next experiment. The newest runs are first.
+
+## Runs 52 to 59, 27 December: one more line of RTL
+
+The late flag gained a term (anything 31 cycles behind raises it; see
+VERIFICATION.md). The netlist is a few gates different, so the placement is a
+different one, and the numbers moved by about what a seed moves them:
+
+| variant | changed | result | clock MHz typ / slow | hold at the fast corner |
+|---|---|---|---|---|
+| base | | passed, precheck and gate-level tests too | 73.5 / 45.5 | +0.023 ns |
+| `rc25` | capacitance x 1.25 | passed | 71.1 / 43.9 | +0.052 |
+| `rc45` | capacitance x 1.45 | **failed: 2 routing errors** | 77.0 / 47.7 | +0.018 |
+| `d56` | target density 56 % | passed | 74.0 / 46.1 | +0.051 |
+| `hold10` | hold target 0.1 ns | passed | 72.5 / 44.8 | +0.086 |
+| `t14` | 14 threads | passed | 76.6 / 48.4 | +0.038 |
+| `t12` | 12 threads | passed | 75.8 / 46.7 | +0.070 |
+
+- The base passed with no net planned across a memory. `rc45` did not: the
+  global router planned two nets across one, and the detailed router left two
+  violations there. With the previous netlist the same variant passed. So the
+  margin against that failure is real but not wide; a change to the RTL can
+  land on either side of it in a neighbouring configuration. Every RTL change
+  from here on gets the full layout and the sweep before it reaches `main`.
+- Hold at the fast corner is met with 0.02 ns in the base. The flow's own
+  target is 0.05 ns; `hold10` buys 0.06 ns more for 1 MHz. If the frozen RTL
+  lands this close again, `hold10` becomes the base.
+- The spread across the passing variants is 71 to 77 MHz typical and 44 to 48
+  at the slow corner, as before.
 
 ## Runs 44 to 51, 27 December: the 75 MHz settings, and their neighbours
 
 The `t16rc` settings (no padding while spreading, hold target 0.05 ns, wire
 capacitance assumed at 1.35 times the PDK's) became the checked-in
-configuration as commit `a69437e`. Its own run gave the sweep's numbers again
+configuration as commit `a69437e`. (This was the RTL before the late-flag
+line; that build gave 75.1 MHz.) Its own run gave the sweep's numbers again
 to the digit: 75.1 MHz typical, 46.6 slow, 114.7 fast, hold met at all three
 corners (+0.058 ns at the fast one), no routing violations. The flow is
 deterministic, so this was expected; the precheck passed on its GDS.

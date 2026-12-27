@@ -57,16 +57,16 @@ It has also raised one false alarm, found on 23 December with a seed no earlier 
 
 The first run of this on the present design caught 24 of 40. Most of what it missed was not bad luck but blind spots, and each one became a check: results were only visible if a program happened to export them (now every instruction is compared, with a state hash); a thread that hung looked like a thread that was late (now a retry may not go on without end, and nothing may run ahead of its time); the trace's bookkeeping was only checked loosely (now the epoch records, the freeze count and the flags are checked exactly); a missing late flag went unnoticed (now it is owed).
 
-The latest run, `python3 tools/mutate.py 20 31 1200` and `20 32 1200` on 22 December, caught **28 of 40**. It has not been repeated since the generator was rebuilt on the 25th, so the figure describes the old test. The 12 that survived:
+The latest run, `python3 tools/mutate.py 20 31 1200` and `20 32 1200` on 27 December, on the present RTL and the test as rebuilt since, caught **33 of 40**. (The same command on 22 December, on the RTL and test of that day, caught 28 of 40; the forty are drawn afresh from the source, so they are not the same forty.) The 7 that survived:
 
 | Survivors | Kind |
 |---|---|
-| 5 | cannot change behaviour: three in branch prediction, one reset value that is always overwritten, one `>` for `>=` on a running maximum |
-| 1 | changes only what the chip does after it has already reported being late |
-| 1 | a status flag (`edge lost`) for drive records |
-| 5 | real gaps: wide I/O at widths 8 and 16; `cut` and `join` in one instruction; catching up while another thread is ready; two in pipeline control that have not been analysed yet |
+| 4 | cannot change behaviour: two in branch prediction (a wrong guess is repaired a cycle later), one that makes "catch up without a new pick" apply less often, one that rewrites a register with its own value |
+| 1 | the `edge lost` status flag for drive records, which lockstep does not compare and no pin test reads |
+| 1 | differs only for an instruction that both waits for a host byte and joins, which the generator does not write |
+| 1 | a real gap: a pending thread-start record is not dropped while the trace is frozen, so a stale one can appear when it is armed again. The generator freezes and arms traces, but the comparison of the ring is loose across a freeze |
 
-So of the planted bugs that matter, lockstep caught 28 of 34. The five gaps are listed in [PLAN.md](../PLAN.md).
+So of the planted bugs that can change behaviour, lockstep caught 33 of 36. The gaps are listed in [PLAN.md](../PLAN.md). The aimed bugs of `tools/planted.py` (above) are the complement: 18 of 18, in the logic where the real bug was.
 
 ## 3. Protocols at the pins, against independent models
 

@@ -25,10 +25,12 @@ The host port is an SPI target (mode 0, SCK at most clk/8; write-only streams wo
 | 10-13 | host-to-thread FIFO | |
 | 1C-1F | | FIFO bytes free |
 
+Programs in `fw/` (assembly) and `sv/` (SystemVerilog, compiled by `tools/mosv.py`): UART, SPI controller and target, I2C controller, target and EEPROM, 10BASE-T Ethernet, low-speed USB packets, CAN with arbitration, SWD host, JTAG, PS/2, quad SPI flash, 1-Wire, WS2812 LEDs, baud-rate detection.
+
 Assemble `fw/uart.s`, load it at address 0, start pc 0, and write bytes to address 10. They appear on uo[0] at 115200 baud with a 60 MHz clock. Bytes received on ui[0] arrive as records: read the pointers at 06, read that many words at 09, then write the new read pointer to 06.
 
 `uo[6]` is high when the trace memory has records to read or a flag is set.
 
 ## External hardware
 
-Pull-ups for I2C. A line driver and comparator for 10BASE-T. A 1.5k pull-up on D- for low-speed USB.
+Pull-ups for I2C and 1-Wire. A line driver and comparator for 10BASE-T. A 1.5k pull-up on D- for low-speed USB. A CAN transceiver for a real CAN bus (two chips' open-drain pins tied together with a pull-up make a bus without one).
