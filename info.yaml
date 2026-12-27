@@ -7,7 +7,7 @@ project:
   language:     "Verilog"
   clock_hz:     60000000
   tiles: "8x4"
-  top_module:  "tt_um_moirai"   # TODO: add your GitHub username here, in src/project.v and in test/tb.v
+  top_module:  "tt_um_moirai"
   source_files:
     - "project.v"
     - "moirai_sys.v"

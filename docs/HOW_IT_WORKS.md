@@ -313,7 +313,7 @@ gets.
 Synthesis (Yosys, with the Tiny Tapeout flow's recipe) turns the RTL into
 cells of IHP's `sg13cmos5l` standard-cell library. Synthesised here with that
 recipe (`syn/flowlike.sh AREA0`) it is 27,296 cells and about 294,000
-transistors; the flow's own netlist has 28,602 cells before layout and 34,576
+transistors; the flow's own netlist has 28,602 cells before layout and 36,411
 once it has added buffers and a clock tree. The commonest:
 
 | cell | count | transistors each | |
@@ -455,16 +455,16 @@ transistors and far more than five times the area.
 
 The chip is 1,724 x 711 um, eight by four Tiny Tapeout tiles. The two
 memories sit side by side on the bottom edge, pins upward, and the logic
-fills the rest: 34,576 cells after the flow has added its buffers, half of
+fills the rest: 36,411 cells after the flow has added its buffers, half of
 the area outside the memories. Signals have three metal layers, of which one
 runs horizontally, and that one layer is what limited the design until the
 memories were moved (LAYOUT.md has the story of every run).
 
-On the routed layout with extracted wires the clock can run at 73.5 MHz at
-the typical corner (1.2 V, 25 C) and 45.5 MHz at the slow one (1.08 V,
+On the routed layout with extracted wires the clock can run at 72.5 MHz at
+the typical corner (1.2 V, 25 C) and 44.8 MHz at the slow one (1.08 V,
 125 C); the board's clock is 60 MHz. The slowest paths are in X, from the
 instruction register through the frame's state to the thread timers and the
-register file. At the slow corner 1,891 register inputs miss 60 MHz, so this
+register file. At the slow corner 1,909 register inputs miss 60 MHz, so this
 is the depth of the stage as a whole and not one path to fix. Since every
 time in a program is a number of clock cycles, a slower clock slows
 everything in proportion and breaks nothing.

@@ -36,7 +36,7 @@ def architecture(path):
     g = Svg(1090, 590, 'Block diagram of Moirai')
     g.text('Moirai: sixteen threads, one processor, and pins that reach 16 cycles into the past and the future', 20, 28, 15, anchor='start', weight='600')
     # left: the host side
-    g.box(24, 60, 186, 64, 'host port', ['SPI target: load, start, kill,', 'settings, flags, read the trace'])
+    g.box(24, 60, 186, 64, 'host port', ['SPI on 4 pins, and an interrupt:', 'load, start, kill, read the trace'])
     g.box(24, 196, 186, 64, 'program memory', ['SRAM, 512 instructions', 'of 32 bits'], PALE)
     g.box(24, 332, 186, 64, 'host FIFOs', ['4 channels, bytes from', 'the host to threads'])
     # centre: the machine
@@ -51,7 +51,7 @@ def architecture(path):
     # right: the pins
     g.box(830, 132, 220, 64, 'the past', ['every pin, each of', 'the last 16 cycles'])
     g.box(830, 236, 220, 64, 'the future', ['schedule: 16 slots x 24 pins,', 'merged by level, applied on time'])
-    g.box(830, 400, 220, 74, 'pins', ['8 in, 8 out, 8 both ways', '+ 4 wires inside the chip'], dash='5 4')
+    g.box(830, 400, 220, 74, 'pins', ['8 both ways, 5 in, 6 out', '+ 4 wires inside the chip'], dash='5 4')
     # host side
     g.arrow([(117, 124), (117, 196)], label='load', lx=124, ly=164, anchor='start')
     g.arrow([(210, 92), (300, 92)], label='start, kill', lx=255, ly=86)

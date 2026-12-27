@@ -1,18 +1,21 @@
-# Plan: 22 December to 18 January (11:59 pm AoE)
+# Plan and log: 22 December to the submission
 
-| Dates | Goal | Done when |
+**State of the final version (27 December).** The RTL is frozen at commit `24e3524` and has not changed since. Everything in the table below that is marked done is in `main`, with every Action green on it. What was planned and not done is marked so.
+
+| Planned for | Goal | Outcome |
 |---|---|---|
-| 22-26 Dec | **First layout.** Push, fix what the flow finds | GDS and precheck are green |
-| 27 Dec - 2 Jan | **Verilog in, protocol out.** Compile a subset of SystemVerilog testbench code (`fork`, `join_any`, `disable fork`, `@(posedge)`, `#`) to Moirai | The same `.sv` file gives the same waveform in Icarus and on the chip |
-| 27 Dec - 5 Jan | ~~Hardware: FPGA run at 60 MHz against real parts~~ Dropped on 27 December: there is no FPGA board to run it on | - |
-| 27 Dec - 7 Jan | The last two named protocols, as firmware only: CAN with arbitration, SWD. **Done 27 Dec** (`fw/can.s`, `fw/swd.s`, tests `can_three_nodes`, `swd_host`) | Each passes an independent model with no RTL change |
-| **8 Jan** | **RTL freeze**, tagged | Layout green on the tag |
-| 9-13 Jan | Proofs: FIFO, trace pointers, "a killed thread never drives a pin again" | Run in CI |
-| 9-13 Jan | Host tools: trace viewer, replay with single-stepping | A recorded session can be stepped through from the command line |
-| 14-16 Jan | Write-up, waveforms, short video | Someone else can follow it cold |
-| 17 Jan | Submit, a day early | |
+| 22-26 Dec | **First layout.** Push, fix what the flow finds | Done 26-27 Dec: all 16 threads, GDS and precheck green ([docs/LAYOUT.md](docs/LAYOUT.md)) |
+| 27 Dec - 2 Jan | **Verilog in, protocol out.** A subset of SystemVerilog testbench code compiled to Moirai | Done 26-27 Dec, and checked three ways ([docs/COMPILER.md](docs/COMPILER.md)) |
+| 27 Dec - 5 Jan | Hardware: an FPGA run at 60 MHz against real parts | **Not done.** There is no FPGA board to run it on |
+| 27 Dec - 7 Jan | CAN with arbitration, SWD, as firmware only | Done 27 Dec (`fw/can.s`, `fw/swd.s`) |
+| 8 Jan | RTL freeze | Frozen 27 Dec |
+| 9-13 Jan | Proofs: FIFO, trace pointers, "a killed thread never drives a pin again" | **Not done.** These rest on lockstep and the planted bugs instead |
+| 9-13 Jan | Host tools: trace viewer, replay with single-stepping | Partly: `tools/tape.py` decodes a trace and `tools/replay.py` replays a session in the model; no single-stepping |
+| 14-16 Jan | Write-up and figures | Figures in `docs/img/`; the write-up is the entrant's own document |
 
-Done on 27 December, fifteenth round: the name stays **Moirai**. Block diagrams of the architecture and of the floorplan (`tools/diagrams.py`, `docs/img/`). A draft of the competition write-up. The hold target of the layout raised to 0.1 ns (run in progress).
+The rest of this file is the log, newest first, as it was written at the time.
+
+Done on 27 December, fifteenth round: the name stays **Moirai**. Block diagrams of the architecture and of the floorplan (`tools/diagrams.py`, `docs/img/`). A draft of the competition write-up. The hold target of the layout raised to 0.1 ns: 72.5 / 44.8 / 112.8 MHz, hold +0.086 ns at the fast corner, every check green (`b066b3b`).
 
 Done on 27 December, fourteenth round: `main` moved to the RTL with the late-flag line (`24e3524`: layout, precheck, gate-level tests green; 73.5 / 45.5 / 112.0 MHz). One of its seven neighbouring layouts (`rc45`) failed with two routing errors, so from here every RTL change gets the full layout and sweep before `main`. **docs/HOW_IT_WORKS.md**: the chip from a line of a program down to the transistors of the cells and of the memory, with the kit's own netlists. **The execute stage was looked at for speed and left alone**: at the slow corner 1,891 register inputs miss 60 MHz, before layout the deepest paths run from the frame number through the frame's state to the CRC registers and from the program memory's output to its own address; that is the depth of the stage, not a path, and a fourth pipeline stage would be a different machine twelve days before the freeze. `tools/mutate.py` rerun: 33 of 40 (was 28 on 22 December). Open from it: lockstep does not compare the `edge lost` flag, is loose about the trace ring across a freeze and re-arm, and rarely writes a `pop` that waits and also joins.
 
@@ -40,27 +43,32 @@ Done on 23 December, third round: read the first full layout log (docs/LAYOUT.md
 
 Done on 22 December, second round: trace and data memory, replay, wide I/O, full-size Ethernet receive, EEPROM emulator, quad SPI, JTAG, PS/2; receive FIFOs moved into SRAM; the two faults the first layout run and the lockstep job reported.
 
-## Risks
+## Limits and risks of the final version
 
-1. **Speed.** 60 MHz is met at the typical corner (the conditions on the bench) with 1.9 ns in hand on `main` and 3.3 ns with the settings now checked in, and missed at the slow corner (42 to 47 MHz). Similar layouts differ by several MHz, so the margin is a sample, not a constant. Beyond flow settings, the gain is in the execute stage in RTL (decode ahead of the instruction register), pure retiming as far as the model is concerned. The demo board's clock is programmable, so a lower rate is always available. The write-up gives the measured numbers per corner.
-2. **The compiler is young.** The random tests cover tasks in forks, background branches, `$time` and bus pins, and run on the RTL as well; a quarter of the random programs are refused for want of registers. All five example programs run on the RTL. Only the I2C example has a device that answers.
-2a. **The time budget is easy to break.** About a dozen instructions fit in one instant across all threads. The checker reports an overrun for a given run; nothing proves a program free of one. (`fw/i2c.s` used to leave the unsent bytes of a refused write in the queue; it now takes them off, as `sv/i2c.sv` does.)
-3. **Nothing has run on hardware, and nothing will before the deadline.** There is no FPGA board. The evidence is simulation, the gate-level netlist and static timing.
-4. **The compiler slips.** The assembler already covers every program, so the entry stands without it.
+1. **Speed.** 60 MHz is met at the typical corner (the conditions on the bench) with 2.8 ns in hand, and missed at the slow corner (44.8 MHz, 1,909 endpoints). Similar layouts differ by several MHz, so the margin is a sample, not a constant. Flow settings do not reach 60 MHz at the slow corner; that would take a shorter execute stage in the RTL, which was not attempted. The demo board's clock is programmable, and every time in a program is a number of cycles, so a lower rate is always available.
+2. **The compiler is young.** The random tests cover tasks in forks, background branches, `$time` and bus pins, and run on the RTL as well; a quarter of the random programs are refused for want of registers. The seven programs in `sv/` run on the RTL. In the random tests no device answers the program; the I2C and 1-Wire examples are tested against devices that do.
+3. **The time budget is easy to break.** About a dozen instructions fit in one instant across all threads. The checker reports an overrun for a given run, and the chip raises its late flag; nothing proves a program free of one.
+4. **Nothing has run on hardware, and nothing will before the deadline.** There is no FPGA board. The evidence is simulation, the gate-level netlist and static timing.
+5. **No proofs.** The claim that scheduling is invisible rests on lockstep, the planted bugs and mutation, not on a formal proof.
 
-## Test gaps to close
+## Test gaps
 
-From the planted-bug run (see docs/VERIFICATION.md):
+Open at the final version, from the mutation run of 27 December (33 of 40 caught; docs/VERIFICATION.md):
+
+- The `edge lost` status flag for drive records is not compared by lockstep and not read by any pin test
+- A `pop` that waits for a host byte and joins in the same instruction is written too rarely by the generator to tell a broken one from a good one
+- The comparison of the trace ring is loose across a freeze: a stale thread-start record after re-arming would not be noticed
+
+Listed on 22 December from the first planted-bug run. The generator and the comparison were rebuilt twice since (25 and 27 December); these were not gone through again one by one:
 
 - Wide I/O at widths 8 and 16, most significant bits first
-- ~~`cut` and `join` in the same instruction~~ closed on 25 December: family programs and `tools/planted.py`
 - Catching up (`step_ok`) while another thread is ready or already fetched
-- Two survivors in pipeline control (`wrong`, `joins`) that may be equivalent; analyse or kill them
-- Rerun `tools/mutate.py` on the rebuilt generator; the 28 of 40 is from before it
-- The yield of the general generator: a third of its programs still end within 30 cycles
-- What the chip does once it is late: a late output should still come out, one cycle on
+- Two survivors in pipeline control (`wrong`, `joins`) that may be equivalent
+- The yield of the general generator (before the rebuild of 25 December 13 % of its programs ran the full length; after it, 39 %)
 
-Others:
+Closed: `cut` and `join` in the same instruction (25 December: family programs and `tools/planted.py`); the mutation rerun on the rebuilt generator (27 December); what the chip does once it is late (27 December: the late flag is compared, and the comparison ends where the flag is owed).
+
+Others, not done:
 
 - Ethernet transmit from data memory, so a slow host can send a frame and FIFO depth stops mattering
 - Host port at its fastest clock, with an unrelated phase

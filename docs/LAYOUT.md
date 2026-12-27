@@ -1,12 +1,51 @@
 # Layout: what the flow has told us so far
 
 Nothing here is a result on silicon. The full 16-thread build passes the layout
-flow, the Tiny Tapeout precheck and the gate-level tests in CI. The RTL as it
-stands gives 73.5 MHz at the typical corner (commit `24e3524`, 27 December).
+flow, the Tiny Tapeout precheck and the gate-level tests in CI. The RTL and
+settings as they stand give 72.5 MHz at the typical corner (the layout of
+commit `b066b3b`, 27 December).
 This page records what each layout run measured, what was changed because of
 it, and how to run the next experiment. The newest runs are first.
 
 ![Floorplan, to scale](img/floorplan.svg)
+
+## Runs 60 to 67, 27 December: the layout that is submitted
+
+The hold target of the timing repair after placement went from 0.05 ns to
+0.1 ns (commit `b066b3b`); nothing else changed, and the RTL is that of the
+runs below. This is the configuration in `main`.
+
+| | |
+|---|---|
+| Result | passed: no routing violations, LVS, antenna; the precheck; the 23 protocol tests on the flow's netlist; the viewer |
+| Fastest clock | 72.5 MHz typical, 44.8 MHz slow (1,909 endpoints miss 60 MHz), 112.8 MHz fast |
+| Hold slack | +0.190 ns typical, +0.370 slow, +0.086 fast |
+| Cells | 36,411, 548,889 um2 (28,602 and 454,304 um2 before the flow's buffers and clock tree) |
+| Wire | 3.50 m in the global router's plan, 2.64 m as drawn by the detailed router |
+
+It is the `hold10` layout of the sweep below again, to the digit, as a
+deterministic flow should give. Its neighbours, one setting changed in each:
+
+| variant | changed | result | clock MHz typ / slow / fast | hold at the fast corner |
+|---|---|---|---|---|
+| base | | passed, precheck and gate-level tests too | 72.5 / 44.8 / 112.8 | +0.086 ns |
+| `hold05` | hold target 0.05 ns (the previous base) | passed | 73.5 / 45.5 / 112.0 | +0.023 |
+| `rc25` | capacitance x 1.25 | passed | 70.7 / 43.6 / 105.8 | +0.074 |
+| `d56` | target density 56 % | passed | 69.6 / 43.4 / 102.6 | +0.019 |
+| `t14` | 14 threads | passed | 74.2 / 46.9 / 113.9 | +0.088 |
+| `t12` | 12 threads | passed | 78.4 / 48.4 / 120.8 | +0.072 |
+| `rc45` | capacitance x 1.45 | still running when this was written | | |
+| `d60` | target density 60 % | still running when this was written | | |
+
+- The base keeps 0.086 ns of hold at the fast corner where the previous
+  setting kept 0.023, for 1 MHz. `d56` shows that the target is a target and
+  not a floor: it asked for 0.1 ns too and ended with 0.019 after routing.
+  Hold is met in every layout that passed, at all three corners.
+- Over the three sweeps the 16-thread layouts that passed gave 70 to 75 MHz
+  typical and 43 to 47 at the slow corner; 12 threads reached 78 and 48.
+- In the tables further down, "wire m" is the global router's planned length,
+  which is what decides whether a layout routes. The drawn length is about a
+  quarter less (2.5 to 2.7 m at 16 threads, 2.2 m at 12).
 
 ## Runs 52 to 59, 27 December: one more line of RTL
 
