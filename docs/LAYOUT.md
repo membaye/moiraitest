@@ -34,9 +34,23 @@ deterministic flow should give. Its neighbours, one setting changed in each:
 | `d56` | target density 56 % | passed | 69.6 / 43.4 / 102.6 | +0.019 |
 | `t14` | 14 threads | passed | 74.2 / 46.9 / 113.9 | +0.088 |
 | `t12` | 12 threads | passed | 78.4 / 48.4 / 120.8 | +0.072 |
-| `rc45` | capacitance x 1.45 | still running when this was written | | |
-| `d60` | target density 60 % | still running when this was written | | |
+| `rc45` | capacitance x 1.45 | **failed: 9 routing errors** | 75.5 / 46.6 / 116.8 | +0.044 |
+| `d60` | target density 60 % | **failed: 41 routing errors** | 68.4 / 43.6 / 101.9 | +0.087 |
 
+- **Two of the seven neighbours did not route, and that is the fact to keep
+  in mind about this layout.** `d60` had two nets planned across a memory and
+  ended with shorts against the power straps over the data memory, the
+  failure of runs 4 to 11. `rc45` had one such net, got down to two shorts
+  between a signal and a clock branch on Metal2 in the logic, stayed there
+  for three passes, and had nine errors after the antenna repair. Both took
+  three and a half hours where a layout that routes takes two and a quarter.
+  The base, and every variant that passed, had no net planned across a
+  memory. Over the three sweeps 3 of 15 neighbouring 16-thread layouts
+  failed (`rc45` twice, `d60` once) and all six with 14 or 12 threads passed.
+  So the submitted configuration is a layout that routes clean, repeatably,
+  since the flow is deterministic; it is not a configuration with room around
+  it. A change to the RTL would need the sweep again, and 14 threads is the
+  build to fall back on.
 - The base keeps 0.086 ns of hold at the fast corner where the previous
   setting kept 0.023, for 1 MHz. `d56` shows that the target is a target and
   not a floor: it asked for 0.1 ns too and ended with 0.019 after routing.
