@@ -49,7 +49,8 @@ Done on 22 December, second round: trace and data memory, replay, wide I/O, full
 2. **The compiler is young.** The random tests cover tasks in forks, background branches, `$time` and bus pins, and run on the RTL as well; a quarter of the random programs are refused for want of registers. The seven programs in `sv/` run on the RTL. In the random tests no device answers the program; the I2C and 1-Wire examples are tested against devices that do.
 3. **The time budget is easy to break.** About a dozen instructions fit in one instant across all threads. The checker reports an overrun for a given run, and the chip raises its late flag; nothing proves a program free of one.
 4. **Nothing has run on hardware, and nothing will before the deadline.** There is no FPGA board. The evidence is simulation, the gate-level netlist and static timing.
-5. **No proofs.** The claim that scheduling is invisible rests on lockstep, the planted bugs and mutation, not on a formal proof.
+5. **The host reads memory last.** While the trace writes a word in every cycle, a host read is sent the previous word again and is not told (docs/TRACE.md). Found by lockstep on 27 December; left as a documented limit, since the cure is a status bit in frozen RTL.
+6. **No proofs.** The claim that scheduling is invisible rests on lockstep, the planted bugs and mutation, not on a formal proof.
 
 ## Test gaps
 

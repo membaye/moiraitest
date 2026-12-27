@@ -48,8 +48,12 @@ int main(int, char**) {
       // the two caches must hold what is in the memory behind them
       auto& M = r->sys_top__DOT__dmem__DOT__m;
       if (TAPE(hq_v) && TAPE(hq) != M[TAPE(h_addr)]) log(11u << 28 | 1, c);
-      stale = TAPE(hq_v) ? 0 : stale + 1;                      // and the host's word must arrive
-      if (stale == 100) log(11u << 28 | 3, c);
+      // and the host's word must arrive.  The host has the last turn at the memory port, after the
+      // trace and the threads, so only cycles in which the port was free for it count: a trace that
+      // writes a record in every cycle holds the host off for as long as it does (docs/TRACE.md).
+      bool taken = TAPE(rec_wr) | TAPE(put_wr) | TAPE(hd_rd) | TAPE(hw_wr);
+      if (TAPE(hq_v)) stale = 0;
+      else if (!taken && ++stale == 100) log(11u << 28 | 3, c);
       if (TAPE(head_v)) {
         uint32_t want = M[TAPE(head_a)];
         if (TAPE(put_v) && (TAPE(put_a) >> 1) == TAPE(head_a))
