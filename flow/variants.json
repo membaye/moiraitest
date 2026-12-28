@@ -1,5 +1,5 @@
 {
-  "base": {"note": "src/config.json as checked in: 16 threads, hold repair aiming 0.1 ns above the check; 72.5 MHz at the typical corner and hold +0.086 ns at the fast one as sweep variant hold10 on 27 December"},
+  "base": {"note": "src/config.json as checked in: 16 threads, timing repair asked for 6 ns of slack after the clock tree and 4 ns after global routing (the variant m4 of 28 December: 82.9 MHz typical, 52.7 slow, 124.6 fast)"},
   "rc25": {"note": "assumed wire capacitance 25 % above the PDK's instead of 35 %", "config": {"LAYERS_RC": {"*": {"Metal1": {"res": 0.00084375, "cap": 8.598e-05}, "Metal2": {"res": 0.000515, "cap": 0.000116275}, "Metal3": {"res": 0.000515, "cap": 0.000115}, "Metal4": {"res": 0.000515, "cap": 0.000114735}}}}},
   "rc45": {"note": "assumed wire capacitance 45 % above the PDK's", "config": {"LAYERS_RC": {"*": {"Metal1": {"res": 0.00084375, "cap": 9.9737e-05}, "Metal2": {"res": 0.000515, "cap": 0.000134879}, "Metal3": {"res": 0.000515, "cap": 0.0001334}, "Metal4": {"res": 0.000515, "cap": 0.000133093}}}}},
   "d56": {"note": "placement density 56 instead of 58", "config": {"PL_TARGET_DENSITY_PCT": 56}},
@@ -16,9 +16,13 @@
   "sd4n": {"note": "DELAY 4's restructuring, buffering left to the flow (src/synth_d4n.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc"}},
   "sd4a": {"note": "DELAY 4's restructuring and a last area-oriented mapping (src/synth_d4a.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4a.abc"}},
   "sd2": {"note": "two rounds of DELAY 4's restructuring (src/synth_d2.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d2.abc"}},
-  "m4": {"note": "timing repair asked for more slack than the check needs, because the wire estimates it works from are optimistic: 6 ns after the clock tree, 4 ns after global routing", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 6.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 4.0}},
+  "m4": {"note": "what became the base on 28 December: timing repair asked for 6 ns of slack after the clock tree and 4 ns after global routing", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 6.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 4.0}},
   "m6": {"note": "the same with 8 ns and 6 ns", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0}},
   "m8": {"note": "the same with 10 ns and 8 ns", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 10.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 8.0}},
   "g6": {"note": "6 ns asked for after global routing only", "config": {"GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0}},
-  "m6t14": {"note": "8 ns and 6 ns, 14 threads", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "VERILOG_DEFINES": ["MOIRAI_NT=14"]}}
+  "m6t14": {"note": "8 ns and 6 ns, 14 threads", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "VERILOG_DEFINES": ["MOIRAI_NT=14"]}},
+  "m5": {"note": "7 ns and 5 ns", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 7.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 5.0}},
+  "p8g4": {"note": "8 ns after the clock tree, 4 ns after global routing", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 4.0}},
+  "p6g2": {"note": "6 ns after the clock tree, 2 ns after global routing", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 6.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 2.0}},
+  "m0": {"note": "no setup margin, as the base was until 28 December: 70.9 MHz typical, 43.1 slow, 107.6 fast with this RTL", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 0.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.0}}
 }

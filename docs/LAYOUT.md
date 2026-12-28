@@ -1,13 +1,76 @@
 # Layout: what the flow has told us so far
 
 Nothing here is a result on silicon. The full 16-thread build passes the layout
-flow, the Tiny Tapeout precheck and the gate-level tests in CI. The RTL and
-settings as they stand give 72.5 MHz at the typical corner (the layout of
-commit `b066b3b`, 27 December).
+flow, the Tiny Tapeout precheck and the gate-level tests in CI. The layout in
+`main` (commit `b066b3b`, 27 December) runs at 72.5 MHz at the typical corner.
+The RTL has since gained the line-following delay that full-speed USB needs,
+and the settings a margin for timing repair: on the `layout` branch that gives
+82.9 MHz typical, 52.7 MHz at the slow corner and 124.6 MHz at the fast one
+(28 December, below).
 This page records what each layout run measured, what was changed because of
 it, and how to run the next experiment. The newest runs are first.
 
 ![Floorplan, to scale](img/floorplan.svg)
+
+## Runs 68 to 79, 28 December: where the time goes, and asking repair for more than the check needs
+
+**The second version of the RTL, settings unchanged.** A register delay can now
+follow a line (`sync`), and two pins report a differential pair at rest
+(docs/USB.md). Laid out with the settings of 27 December (commit `fef9f59`):
+
+| | |
+|---|---|
+| Result | passed: no routing violations, LVS, antenna; the precheck; 26 protocol tests on the flow's netlist, the full-speed USB device among them; the viewer |
+| Fastest clock | 70.9 MHz typical, 43.1 MHz slow (1,427 endpoints miss 60 MHz), 107.6 MHz fast |
+| Hold slack | +0.135 ns typical, +0.316 slow, +0.027 fast |
+| Cells | 36,848, 556,665 um2 |
+
+The new logic sits in the slowest stage, and cost 1.6 MHz.
+
+**Where the time goes.** `tools/paths.py` reads the slowest paths out of the
+sign-off report by name and by cell (the gds workflow prints its table). At the
+slow corner the worst path ran from the thread number in stage X to a thread's
+timer: 22.4 ns in cells and 0.4 ns in wire, a flop and 31 gates. Wire is not the
+problem and neither, mostly, is depth:
+
+- Every cell on the path was the smallest of its kind.
+- Two of them, four-input NANDs driving four and five loads, took 2.97 and
+  3.78 ns; an inverter driving eight took 1.66; the flop at the start, driving
+  six, 1.17. A third of the path was in five cells.
+- The timing repair after the clock tree had reported "No setup violations
+  found" and touched nothing. It works from estimated wires, and its estimate
+  of this path was 5.7 ns better than the routed layout turned out.
+
+A speed-oriented synthesis recipe does not help (runs 68 to 71: `DELAY 4` gave
+66.8 MHz typical where the area recipe gave 72.5): it sizes cells before
+anything is placed, for loads that are not there yet.
+
+**Asking for more.** `PL_RESIZER_SETUP_SLACK_MARGIN` and
+`GRT_RESIZER_SETUP_SLACK_MARGIN` tell the two repair steps how much slack to
+work towards, in their own estimate. Asking for about as much as the estimate
+is wrong by makes them do the work the routed layout needs:
+
+| variant | asked for, after the clock tree / after global routing | result | clock MHz typ / slow / fast | hold at the fast corner | cells, um2 |
+|---|---|---|---|---|---|
+| (base until now) | 0 / 0 | passed | 70.9 / 43.1 / 107.6 | +0.027 | 36,848, 556,665 |
+| `m4` | 6 ns / 4 ns | **passed** | **82.9 / 52.7 / 124.6** | +0.062 | 37,672, 570,573 |
+| `g6` | 0 / 6 ns | 2 routing violations left | 83.9 / 52.3 / 129.8 | +0.020 | 37,167, 561,419 |
+| `m6`, `m8`, `m6t14` | 8 / 6, 10 / 8, and 8 / 6 with 14 threads | still running when this was written | | | |
+
+`m4` sized up 1,043 cells and added 690 buffers after the clock tree, 78 and 51
+more after global routing: 14,000 um2, 2.5 % more cell area, for 12 MHz at the
+typical corner and 9.6 MHz at the slow one. Its settings are now in
+`src/config.json`. Asking only after global routing (`g6`) gets the same speed
+but changes the netlist when the routing plan already exists, and the detailed
+router was left with two violations.
+
+**What limits it now.** At the slow corner 152 endpoints still miss 60 MHz, by
+up to 2.4 ns. The worst path has moved to the loop that every single-cycle
+processor has: from the instruction register through the decision whether the
+thread runs on, to the address of the next fetch (a flop and 45 cells, 17.0 ns
+in cells, 0.8 in wire). The timers that led before are at -0.9 ns. So the
+layout makes 60 MHz at the typical and the fast corner with 4.5 and 8.6 ns to
+spare, and 52.7 MHz at 125 C and 1.08 V.
 
 ## Runs 60 to 67, 27 December: the layout that is submitted
 
