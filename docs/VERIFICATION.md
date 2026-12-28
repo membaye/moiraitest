@@ -59,6 +59,14 @@ That is how the port is meant to work, so the invariant was wrong and not the ch
 
 It has also raised one false alarm, found on 23 December with a seed no earlier run had used. When the trace ring shares the memory with thread data, a random program can point its memory pointer into the ring and read a record there. Which record it finds depends on the physical cycle the trace wrote it in, and the model has no physical cycles, so the two disagreed about a register. That is a limit of the design (docs/TRACE.md: thread data belongs below the ring), not a fault in the chip, but the comparison treated it as one. It now stops at the first instant a thread touches the ring. By a rough count this would have failed the CI job, which draws a new seed on every push, about one run in three.
 
+### 28 December: the cure for that limit, and three more silences
+
+The limit above had one cause: an SPI target cannot make its master wait, and the host port had no way to say that it had not kept up. Now it has. A memory word is taken whole in the cycle its first bit is sent; the next one is asked for when the second byte begins, which gives it three byte times to arrive instead of one; and a word that had not arrived raises `word not ready`, so a read is either right or flagged.
+
+Looking for other places where the port could fall behind without saying so found three, all on the write side: a byte for a full FIFO was dropped, a thread start sent while an earlier one was still waiting for a free thread took its place, and a program or data word sent before the memory had taken the last one overwrote it. Each now raises `write lost` ([info.md](info.md) has the protocol). Killing all threads also drops a start that is still waiting; it used to start a thread right after the kill.
+
+The first version of the new read logic asked for the next word a byte too early. The clock edge that ends every read then took a word nobody was reading, and `self_test_on_internal_wires` failed within minutes. That fault is now one of the planted ones (section 8). Two tests make the port fall behind on purpose: `host_read_while_the_trace_is_busy`, in which a pin that changes in every cycle keeps the memory port busy, so the read is flagged, done again and right; and `host_port_says_what_it_dropped`.
+
 ## 2. Does lockstep notice bugs? Plant some
 
 `tools/mutate.py` changes one operator in the kernel or the trace memory (`&` to `|`, `==` to `!=`, an off-by-one), rebuilds, and runs lockstep. A planted bug that survives is a gap in the tests.
@@ -141,6 +149,17 @@ The protocol tests run unchanged on the synthesized netlist with IHP's cell mode
 
 Weak points: a quarter of the random programs are refused (they are written without regard for the eight registers), the comparison is against one simulator, and only the I2C and 1-Wire examples have a device that answers. CI runs `svtest` and 600 random programs, three ways, on every push (`.github/workflows/sv.yaml`).
 
+## 8. Proofs, and how the proofs were tested
+
+[formal/README.md](../formal/README.md) lists what is proved for every program and every input: the kernel's three rules and its late flag, every instruction against a second writing of the instruction set, the pipeline, the waits, the families and what each family instruction does, the trace and data memory, the host port and the FIFOs. The blocks are proved separately, each with everything around it left free, and what one assumes of another (a record is offered only when there is room, an acknowledge answers a request) is asserted in the other's proof.
+
+Every proof is run against planted faults, 129 of them, and a proof that still passes with its fault in place counts as a broken proof. That has caught proofs twice.
+
+- The five statements about the ancestry of threads are too much for the solver at once beyond six threads. For 14 and 16 threads they are proved a thread at a time, each task taking all the statements as given for the cycle before. The first version of those tasks passed for every thread, and went on passing with three of the four planted family faults in place. A property written inside a clocked block is looked at one step late, and that was the very state the assumption covered: each task assumed what it was there to prove.
+- The proof of what `usurp` does took the ancestry to be in order after the instruction as well as before it, and so could not see a `usurp` that left it out of order. Two planted faults passed.
+
+Both were mended the day they were written, and every planted fault is caught. The lesson is the one the lockstep test taught on 25 December: a check has to be seen to fail.
+
 ## Decoders written by others
 
 Every model the tests compare the chip with was written here, from the same reading of a protocol's rules as the program under test. A misreading would sit in both. sigrok's protocol decoders (libsigrokdecode, made for logic analysers) are independent of all of it. `tools/sigrok.py` hands them the levels of the pins, one sample per clock cycle, and the test compares what they report with what was sent. On 28 December this was done for the full-speed USB device (sigrok's `usb_signalling`, `usb_packet` and `usb_request` report the nine control transfers of an enumeration with every descriptor byte) and for thirty-six more entries in `decoded_by_sigrok` ([PROTOCOLS.md](PROTOCOLS.md)): 44 of the 47 protocols in all. Where a protocol carries a CRC, a parity or a checksum, the decoder works it out for itself: the CRC-32 of USB Power Delivery, FlexRay's header and frame CRCs, Modbus's CRC-16, the checksums of Qi, Maple, LIN and the DHT22. It paid at once: the LIN program and the LIN decoder written here shared a wrong rule for the checksum of diagnostic frames, and sigrok's decoder did not; and the Qi program left its last bit unfinished, which only a receiver could notice. Eight older tests (SPI, I2C, the EEPROM emulator, 1-Wire, CAN, SWD, JTAG, low-speed USB) record their pins and show them to sigrok too. Three protocols have only the models written here: 10BASE-T and DShot, for which sigrok has no decoder, and PS/2, whose decoder counts the host holding the clock low as a bit. In CI the `test` workflow installs sigrok-cli and requires it; elsewhere a test says that it is missing and goes on.
@@ -149,6 +168,6 @@ Every model the tests compare the chip with was written here, from the same read
 
 - Gate-level tests run at zero delay: timing is checked by static analysis only, and at the slow corner the layout does not make 60 MHz (docs/LAYOUT.md).
 - Nothing has run on an FPGA or against real parts.
-- The proofs in [formal/](../formal/README.md) cover, for every program: the order rule, the history, the schedule, the late flag, the FIFOs, every instruction's effect against a second writing of the instruction set, where a wait resumes, and the pipeline (each instruction is the word at its thread's pc and finds the thread's state as the last one left it). They do not cover: the family rules for sixteen threads (proved for six), the trace and data memory, the host port, and that picks and pipeline together give the model's schedule from end to end. Lockstep covers those.
+- The proofs in [formal/](../formal/README.md) do not cover: that picks and pipeline together give the model's schedule from end to end, which is the lockstep test's job; the two synchronising flip-flops on every input and the wiring between the proved blocks; the SRAM macro itself.
 - Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), and the compiler's checker measures it for a given run (section 7), but nothing proves a program free of it for every input, and the hand-written programs are checked only by the late flag in their tests.
 - The host port is tested at one SCK rate and phase.
