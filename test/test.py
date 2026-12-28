@@ -765,21 +765,29 @@ async def usb_full_speed_device(dut):
 
 @cocotb.test()
 async def decoded_by_sigrok(dut):
-    """Twenty-one programs and devices on the chip (tools/zoo.py), each judged by sigrok's decoder for it, which was
-    written by others for logic analysers: UART, MIDI, WS2812, DMX512, LIN, I2S, two infrared codes, Wiegand, DALI,
-    MDIO, a servo, a stepper driver, Morse code, HDMI CEC, Microwire, a rotary encoder, an EM4100 tag, the DCF77 time
-    signal, a WS2801 string and a MAX7219.  Every program is compiled from SystemVerilog."""
+    """Thirty-five programs and devices on the chip (tools/zoo.py), each judged by sigrok's decoder for it, which was
+    written by others for logic analysers: from a UART to USB Power Delivery, FlexRay and S/PDIF.  Twenty-six are
+    compiled from SystemVerilog, nine are assembly.  The decoders check CRCs, parities and checksums themselves."""
     import zoo, sigrok
     c = Chip(dut); await c.start(lat=16); seen = []
     only = os.environ.get('ZOO')                                     # ZOO=dali,cec make: just those
     for e in zoo.ZOO:
         if only and e['name'] not in only.split(','): continue
         await c.kill(); await c.wr(2, [0])
-        await c.load_sv(e['prog'][3:], **e.get('params', {}))
-        await c.go(0); await c.clk(60); c.tape = []                 # record from when the program has put its pins at rest
-        await c.clk(e.get('wait', 200)); await c.send(0, e['host']); await c.clk(e['cycles'])
+        if e['prog'].startswith('fw:'): pc = (await c.load(e['prog'][3:], **e.get('params', {})))[e['start']]
+        else: await c.load_sv(e['prog'][3:], **e.get('params', {})); pc = 0
+        hook = e['device'](c) if 'device' in e else None
+        if hook: c.hooks.append(hook)
+        await c.go(pc); await c.clk(60); c.tape = []                # record from when the program has put its pins at rest
+        await c.clk(e.get('wait', 200)); n, gap = e.get('feed', (len(e['host']), 0))
+        for i in range(0, len(e['host']), n): await c.send(0, e['host'][i:i + n]); await c.clk(gap)
+        for dt, pin, lv in e.get('pads', []): await c.clk(dt); c.drive(pin, lv)
+        await c.clk(e['cycles'])
         tape = c.tape; c.tape = None
+        if hook: c.hooks.remove(hook); c.ui |= 0x1f
         fl = await c.flags(); assert fl & 0xE0 == 0, f"{e['name']}: flags {fl:02x}"
+        if e.get('trim'):                                           # a stream with no idle line: start just before its first edge
+            k = e['pins'][0]; tape = tape[next(i for i in range(1, len(tape)) if (tape[i] ^ tape[i - 1]) >> k & 1) - 1:]
         out = sigrok.decode([[x >> k & 1 for x in tape] for k in e['pins']], e['stack'], e['show'], e['rate'])
         if out is None: continue
         err = e['judge'](out); assert not err, f"{e['name']}: {err}"

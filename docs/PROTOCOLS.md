@@ -1,6 +1,6 @@
 # Protocols
 
-Thirty-two so far, as programs: the chip has no logic for any of them. Fifteen programs are assembly (`fw/`), twenty-four are SystemVerilog compiled by `tools/mosv.py` (`sv/`); some protocols have both, and a few entries below are a device spoken to through a program that was already there (MIDI through the UART, a WS2801 string and a MAX7219 through SPI).
+Forty-six so far, as programs: the chip has no logic for any of them. Twenty-four programs are assembly (`fw/`), twenty-nine are SystemVerilog compiled by `tools/mosv.py` (`sv/`); some protocols have both, and a few entries below are a device spoken to through a program that was already there (MIDI through the UART, a WS2801 string and a MAX7219 through SPI). Forty-three of the forty-six are read by decoders nobody here wrote.
 
 ## Judged by decoders written by others
 
@@ -29,14 +29,44 @@ sigrok's protocol decoders were made for logic analysers and know nothing of thi
 | DCF77 time signal: 14:37 on Monday 28 December 2026 | `sv/dcf77.sv` | 96 | 1/600,000 of real time | `dcf77` |
 | WS2801 LED string (clock and data), through the SPI program | `sv/spi.sv` | 19 | real speed | `spi`, `rgb_led_spi` |
 | MAX7219 display driver, through the SPI program: four register writes | `sv/spi.sv` | 19 | real speed | `spi`, `max7219` |
+| TDM audio: four channels of sixteen bits on one data line, 3 MHz bit clock | `sv/tdm.sv` | 59 | real speed | `tdm_audio` |
+| Philips RC-6 infrared remote control (mode 0) | `sv/ir_rc6.sv` | 48 | 1/667 of real time | `ir_rc6` |
+| AM2302 (DHT22) humidity and temperature sensor, emulated: 65.2 %, 35.1 degrees | `sv/dht22.sv` | 66 | 1/60 of real time | `am230x` |
+| DSI lighting interface: three dimming levels | `sv/dsi.sv` | 20 | 1/1,000 of real time | `dsi` |
+| Qi wireless charging, what the phone tells the pad (biphase, 2 kbit/s): four packets, parity and checksum made on the chip | `fw/qi.s` | 41 | 1/250 of real time | `qi` |
+| PT2262 remote-control code (433 MHz socket switches): twelve three-state pins, sent four times | `sv/rc_switch.sv` | 55 | 1/2,100 of real time | `rc_encode` |
+| Maple bus (Dreamcast controllers), 2 Mbit/s on two lines that swap the roles of clock and data: two frames, checksum made on the chip | `fw/maple.s` | 46 | real speed | `maple_bus` |
+| PDI, the programming interface of AVR XMEGA chips, as the programmer: reset, guard time, the NVM key, a write | `fw/pdi.s` | 22 | real speed | `avr_pdi` |
+| GPIB (IEEE-488) as controller and talker, with the three-wire handshake: address a listener, send it "*IDN?" | `fw/gpib.s` | 15 | real speed | `ieee488` |
+| Modbus RTU, 115,200 baud: two requests, each with the CRC the chip computes | `fw/modbus.s` | 28 | real speed | `uart`, `modbus` |
+| S/PDIF digital audio (IEC 60958), biphase-mark at 6 Mbit/s of cells: 46,875 Hz stereo | `fw/spdif.s` | 53 | real speed | `spdif` |
+| USB Power Delivery on the CC wire (biphase-mark, 4b5b, CRC-32): a source offers 5 V and 9 V, a sink asks for 9 V, and is acknowledged | `fw/usbpd.s` | 129 | real speed | `usb_power_delivery` |
+| FlexRay, 10 Mbit/s (six clock cycles to the bit): two frames, each with the 24-bit CRC the chip computes | `fw/flexray.s` | 40 | real speed | `flexray` |
+| Parallel port: eight data lines and a strobe, 5 MHz | `fw/parallel.s` | 6 | real speed | `parallel` |
 | USB 2.0 full speed, a device a host can enumerate | `fw/usb_fs.s` | 264 | real speed | `usb_signalling`, `usb_packet`, `usb_request` ([USB.md](USB.md)) |
 
-"Run at": a slow protocol is run faster than life in the test, or one frame would be millions of clock cycles. The program's time unit is a parameter; the test makes it small and tells sigrok a sample rate at which the same waveform is the real speed again. On a board the parameter keeps its default. All of these were added or first decoded on 28 December with `src/` untouched. With the eight in the next table, sigrok reads 29 of the 32 protocols.
+"Run at": a slow protocol is run faster than life in the test, or one frame would be millions of clock cycles. The program's time unit is a parameter; the test makes it small and tells sigrok a sample rate at which the same waveform is the real speed again. On a board the parameter keeps its default. All of these were added or first decoded on 28 December with `src/` untouched. With the eight in the next table, sigrok reads 43 of the 46 protocols.
 
-Two things the decoders found that the tests written here had not:
+### The fourteen of the second batch
+
+Most of the first twenty-one are one thread putting out one waveform. The second batch (from TDM audio down in the table) was chosen to need more of the chip:
+
+- **USB Power Delivery** is two threads that never speak to each other. One pumps bits onto the CC wire; the other looks up the next five-bit symbol in a table in data memory and leaves it in a register, four and a half cells before the pump comes for it. They agree because both count the same clock. The CRC-32 is the chip's: the message is run past the CRC unit on an internal wire as it comes from the host. sigrok reads "SRC: SOURCE CAP, [Fixed] 5V 3A, [Fixed] 9V 3A", "SNK: REQUEST", "GOOD CRC" and checks each CRC-32 itself.
+- **FlexRay** is 10 Mbit/s, six clock cycles to the bit, with a byte start sequence between bytes and a 24-bit CRC that starts from 0xFEDCBA. The CRC unit starts from zeros or ones only, so it is first fed 24 bits, on an internal wire, that leave it at 0xFEDCBA (0x1624BB does). sigrok reports "Header CRC: OK" and "Frame CRC: OK" for both frames.
+- **S/PDIF, USB Power Delivery and Qi** are biphase codes: every bit starts with a change, and a 1 has another in the middle. The chip's NRZI switch does that (a cell that begins with a change is NRZI's 0), so a bit is two `out` instructions and the program never knows the level of the line.
+- **The Maple bus** has two lines that swap the roles of clock and data after every bit.
+- **GPIB** waits for pins: the three-wire handshake is two `@hi` waits and one `@lo`, and runs at whatever speed the listener answers.
+- **PDI** has a clock that must never stop, so the program asks the host FIFO without waiting (`pop ... try`) in the low half of every idle clock period.
+- **The DHT22** is the chip answering somebody: it waits for the reader's start pulse on an open-drain line and replies with humidity, temperature and their checksum.
+- **Modbus** takes its CRC-16 from the CRC unit; **Qi** and **Maple** make parity and checksums in registers.
+
+Three of the programs keep chains of instructions short by cutting one delay in two and doing the next byte's arithmetic between the halves (Qi, Maple, PDI). The chip's late flag showed where that was needed. In USB Power Delivery it was set twice: by forty instructions in a row while the symbol table was built, and then because both threads wanted the processor in the same cycle. The table now takes a breath after each entry, and one thread was moved half a cell.
+
+Three things the decoders found that the tests written here had not, or could not have:
 
 - **LIN.** The program put the identifier into the checksum of every frame. LIN 2 leaves it out for the diagnostic frames 60 and 61, and sigrok said "Checksum invalid" for frame 60. The decoder written here had made the same mistake, so program and test agreed. Both are corrected.
 - **DMX512.** sigrok's decoder loses its place when one slot follows the last without any pause. The standard allows no pause, so the program was not wrong, but it now takes the length of the stop bits as a parameter, and the test asks for eight cycles more.
+- **Qi.** The first version stopped after the stop bit of the checksum. A biphase bit ends with the edge that starts the next one, so the last bit was never finished, and sigrok reported every byte but the checksum and no packet at all. The program now makes one more edge. (USB Power Delivery's specification asks for the same edge in so many words; Qi's reader has to work it out.)
 
 ## Older tests, now read by sigrok as well
 
@@ -67,4 +97,4 @@ These have had models written here from the start: a device or a monitor that pl
 
 ## Adding one
 
-Write the program in `sv/` (or `fw/`), add an entry to `tools/zoo.py` with what the host sends and what the decoder must report, and run `ZOO=name make` in `test/` with `COCOTB_TEST_FILTER=decoded_by_sigrok`. `sigrok-cli -P name --show` lists a decoder's channels and options.
+Write the program in `sv/` (or `fw/`), add an entry to `tools/zoo.py` with what the host sends and what the decoder must report, and run `ZOO=name make` in `test/` with `COCOTB_TEST_FILTER=decoded_by_sigrok`. An entry can also say how fast the host feeds its bytes (`feed`), what the test does to the pads (`pads`, as for the DHT22's reader) and what the other end of the wires does in every cycle (`device`, as for the GPIB listener). `sigrok-cli -P name --show` lists a decoder's channels and options.

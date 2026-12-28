@@ -14,14 +14,15 @@ import os, shutil, subprocess, tempfile
 def available(): return shutil.which('sigrok-cli') is not None
 
 def decode(channels, stack, show, rate=60_000_000):
-    """channels: up to eight lists of levels, one entry per clock cycle; channel k is sigrok's channel k.
+    """channels: lists of levels, one entry per clock cycle; channel k is sigrok's channel k.
     stack: the decoder stack as sigrok-cli -P takes it; show: which annotations (-A).
     Returns the annotation texts in order, or None if sigrok-cli is not installed."""
     if not available():
         if os.environ.get('SIGROK') == 'required': raise RuntimeError('sigrok-cli is not installed')
         return None
     n = min(len(c) for c in channels)
-    data = bytes(sum((ch[i] & 1) << k for k, ch in enumerate(channels)) for i in range(n))
+    width = (len(channels) + 7) // 8                     # sigrok's raw format: whole bytes per sample, low byte first
+    data = b''.join(sum((ch[i] & 1) << k for k, ch in enumerate(channels)).to_bytes(width, 'little') for i in range(n))
     with tempfile.NamedTemporaryFile(suffix='.bin', delete=False) as f: f.write(data); name = f.name
     try:
         r = subprocess.run(['sigrok-cli', '-i', name, '-I', f'binary:numchannels={len(channels)}:samplerate={rate}',
