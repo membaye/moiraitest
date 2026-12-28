@@ -48,5 +48,17 @@
   "cu15": {"note": "clock uncertainty 0.15 ns instead of 0.1 (it counts against setup and hold alike)", "config": {"CLOCK_UNCERTAINTY_CONSTRAINT": 0.15}},
   "cu20": {"note": "clock uncertainty 0.2 ns", "config": {"CLOCK_UNCERTAINTY_CONSTRAINT": 0.2}},
   "hold10": {"note": "hold repair aiming 0.1 ns above the check after the clock tree and 0.05 after global routing, as the base did until 28 December (100.0 / 62.2 / 150.1 MHz, hold +0.079 ns at the fast corner)", "config": {"PL_RESIZER_HOLD_SLACK_MARGIN": 0.1, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05}},
-  "hold20": {"note": "hold repair aiming 0.2 ns above the check after the clock tree and 0.15 after global routing", "config": {"PL_RESIZER_HOLD_SLACK_MARGIN": 0.2, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.15}}
+  "hold20": {"note": "hold repair aiming 0.2 ns above the check after the clock tree and 0.15 after global routing", "config": {"PL_RESIZER_HOLD_SLACK_MARGIN": 0.2, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.15}},
+  "d4n": {"note": "the speed recipe's restructuring (five rounds, as LibreLane's DELAY 4) with buffering and sizing left to the flow (src/synth_d4n.abc): 30 levels of logic in front of the kernel's registers instead of 45, for about a tenth more logic", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc"}},
+  "d2n": {"note": "two rounds of that restructuring (src/synth_d2.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d2.abc"}},
+  "d4a": {"note": "five rounds and a last area-oriented mapping (src/synth_d4a.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4a.abc"}},
+  "d4nm6": {"note": "d4n with 8 ns and 6 ns asked of timing repair", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0}},
+  "d4nm7": {"note": "d4n with 9 ns and 7 ns asked of timing repair", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 9.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 7.0}},
+  "d4nm8": {"note": "d4n with 10 ns and 8 ns asked of timing repair", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 10.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 8.0}},
+  "d4nm5": {"note": "d4n with 7 ns and 5 ns asked of timing repair", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 7.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 5.0}},
+  "d2nm6": {"note": "d2n with 8 ns and 6 ns asked of timing repair", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d2.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0}},
+  "d4nm6h10": {"note": "d4nm6 with hold repair to 0.1 and 0.05 ns", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05}},
+  "d4nm6h15": {"note": "d4nm6 with hold repair to 0.15 and 0.1 ns", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}},
+  "d4nm6t16": {"note": "d4nm6 with 16 threads", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "VERILOG_DEFINES": ["MOIRAI_NT=16"]}},
+  "d4nm6t15": {"note": "d4nm6 with 15 threads", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "VERILOG_DEFINES": ["MOIRAI_NT=15"]}}
 }
