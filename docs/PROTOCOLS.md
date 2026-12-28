@@ -1,6 +1,6 @@
 # Protocols
 
-Forty-six so far, as programs: the chip has no logic for any of them. Twenty-four programs are assembly (`fw/`), twenty-nine are SystemVerilog compiled by `tools/mosv.py` (`sv/`); some protocols have both, and a few entries below are a device spoken to through a program that was already there (MIDI through the UART, a WS2801 string and a MAX7219 through SPI). Forty-three of the forty-six are read by decoders nobody here wrote.
+Forty-seven so far, as programs: the chip has no logic for any of them. Twenty-five programs are assembly (`fw/`), twenty-nine are SystemVerilog compiled by `tools/mosv.py` (`sv/`); some protocols have both, and a few entries below are a device spoken to through a program that was already there (MIDI through the UART, a WS2801 string and a MAX7219 through SPI). Forty-four of the forty-seven are read by decoders nobody here wrote.
 
 ## Judged by decoders written by others
 
@@ -38,6 +38,7 @@ sigrok's protocol decoders were made for logic analysers and know nothing of thi
 | Maple bus (Dreamcast controllers), 2 Mbit/s on two lines that swap the roles of clock and data: two frames, checksum made on the chip | `fw/maple.s` | 46 | real speed | `maple_bus` |
 | PDI, the programming interface of AVR XMEGA chips, as the programmer: reset, guard time, the NVM key, a write | `fw/pdi.s` | 22 | real speed | `avr_pdi` |
 | GPIB (IEEE-488) as controller and talker, with the three-wire handshake: address a listener, send it "*IDN?" | `fw/gpib.s` | 15 | real speed | `ieee488` |
+| SD card command line, both ends on the chip: a host thread sends four commands, a card thread checks each CRC-7 and answers | `fw/sdcard.s` | 130 | real speed | `sdcard_sd` |
 | Modbus RTU, 115,200 baud: two requests, each with the CRC the chip computes | `fw/modbus.s` | 28 | real speed | `uart`, `modbus` |
 | S/PDIF digital audio (IEC 60958), biphase-mark at 6 Mbit/s of cells: 46,875 Hz stereo | `fw/spdif.s` | 53 | real speed | `spdif` |
 | USB Power Delivery on the CC wire (biphase-mark, 4b5b, CRC-32): a source offers 5 V and 9 V, a sink asks for 9 V, and is acknowledged | `fw/usbpd.s` | 129 | real speed | `usb_power_delivery` |
@@ -45,9 +46,9 @@ sigrok's protocol decoders were made for logic analysers and know nothing of thi
 | Parallel port: eight data lines and a strobe, 5 MHz | `fw/parallel.s` | 6 | real speed | `parallel` |
 | USB 2.0 full speed, a device a host can enumerate | `fw/usb_fs.s` | 264 | real speed | `usb_signalling`, `usb_packet`, `usb_request` ([USB.md](USB.md)) |
 
-"Run at": a slow protocol is run faster than life in the test, or one frame would be millions of clock cycles. The program's time unit is a parameter; the test makes it small and tells sigrok a sample rate at which the same waveform is the real speed again. On a board the parameter keeps its default. All of these were added or first decoded on 28 December with `src/` untouched. With the eight in the next table, sigrok reads 43 of the 46 protocols.
+"Run at": a slow protocol is run faster than life in the test, or one frame would be millions of clock cycles. The program's time unit is a parameter; the test makes it small and tells sigrok a sample rate at which the same waveform is the real speed again. On a board the parameter keeps its default. All of these were added or first decoded on 28 December with `src/` untouched. With the eight in the next table, sigrok reads 44 of the 47 protocols.
 
-### The fourteen of the second batch
+### The fifteen of the second batch
 
 Most of the first twenty-one are one thread putting out one waveform. The second batch (from TDM audio down in the table) was chosen to need more of the chip:
 
@@ -55,6 +56,7 @@ Most of the first twenty-one are one thread putting out one waveform. The second
 - **FlexRay** is 10 Mbit/s, six clock cycles to the bit, with a byte start sequence between bytes and a 24-bit CRC that starts from 0xFEDCBA. The CRC unit starts from zeros or ones only, so it is first fed 24 bits, on an internal wire, that leave it at 0xFEDCBA (0x1624BB does). sigrok reports "Header CRC: OK" and "Frame CRC: OK" for both frames.
 - **S/PDIF, USB Power Delivery and Qi** are biphase codes: every bit starts with a change, and a 1 has another in the middle. The chip's NRZI switch does that (a cell that begins with a change is NRZI's 0), so a bit is two `out` instructions and the program never knows the level of the line.
 - **The Maple bus** has two lines that swap the roles of clock and data after every bit.
+- **The SD card** is both ends of the wire on one chip. A host thread in one frame sends commands; a card thread in another, with its own registers and its own CRC unit, watches the clock, checks each command's CRC-7 bit by bit as it arrives (`inc`), and answers two clocks later; the host thread reads the answer and hands it to the host. sigrok names the four commands and three replies, and the CRCs it prints are the ones every SD card bring-up knows (0x95 for command 0, 0x87 for command 8 with argument 0x1AA).
 - **GPIB** waits for pins: the three-wire handshake is two `@hi` waits and one `@lo`, and runs at whatever speed the listener answers.
 - **PDI** has a clock that must never stop, so the program asks the host FIFO without waiting (`pop ... try`) in the low half of every idle clock period.
 - **The DHT22** is the chip answering somebody: it waits for the reader's start pulse on an open-drain line and replies with humidity, temperature and their checksum.

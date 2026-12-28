@@ -83,6 +83,20 @@ host 0 at 20: 0x02 0x8c 0x01 0x5f
 pin 0: 0=1 200=0 1100=1
 show SDA=0
 '''),
+    dict(id='sdcard', title='An SD card and its host, both on the chip', lang='asm', file='fw/sdcard.s', edits=[],
+         about='Two threads in two frames, each with its own registers and CRC unit, share two pads. The host thread clocks out commands; the card thread checks every command\'s CRC-7 as the bits arrive and answers on the same line two clocks later. Here the host asks the card for its interface condition, and gets its argument back.',
+         setup='''latency 16
+cycles 20000
+od 0
+start host
+# Six bytes a command: 1 if an answer is expected, 0x40 + the command number, four of argument.
+# GO_IDLE_STATE (no answer), then SEND_IF_COND with 0x1AA.
+host 0 at 200: 0 0x40 0 0 0 0
+host 0 at 9500: 1 0x48 0 0 0x01 0xaa
+show CMD=0 CLK=1
+# First on screen: the end of the second command and the card's answer.
+view 13000 18500
+'''),
 ]
 
 

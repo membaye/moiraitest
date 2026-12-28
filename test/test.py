@@ -765,15 +765,16 @@ async def usb_full_speed_device(dut):
 
 @cocotb.test()
 async def decoded_by_sigrok(dut):
-    """Thirty-five programs and devices on the chip (tools/zoo.py), each judged by sigrok's decoder for it, which was
+    """Thirty-six programs and devices on the chip (tools/zoo.py), each judged by sigrok's decoder for it, which was
     written by others for logic analysers: from a UART to USB Power Delivery, FlexRay and S/PDIF.  Twenty-six are
-    compiled from SystemVerilog, nine are assembly.  The decoders check CRCs, parities and checksums themselves."""
+    compiled from SystemVerilog, ten are assembly.  The decoders check CRCs, parities and checksums themselves."""
     import zoo, sigrok
     c = Chip(dut); await c.start(lat=16); seen = []
     only = os.environ.get('ZOO')                                     # ZOO=dali,cec make: just those
     for e in zoo.ZOO:
         if only and e['name'] not in only.split(','): continue
         await c.kill(); await c.wr(2, [0])
+        if e.get('od'): await c.wr(2, [e['od']])
         if e['prog'].startswith('fw:'): pc = (await c.load(e['prog'][3:], **e.get('params', {})))[e['start']]
         else: await c.load_sv(e['prog'][3:], **e.get('params', {})); pc = 0
         hook = e['device'](c) if 'device' in e else None

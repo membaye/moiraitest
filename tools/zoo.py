@@ -6,7 +6,7 @@ report from the pins.  test/test.py runs them on the chip (decoded_by_sigrok); t
 written in SystemVerilog through the three-way comparison as well.  A program is 'sv:NAME' (sv/NAME.sv, compiled)
 or 'fw:NAME' (fw/NAME.s, assembly, started at the label 'start').  'feed': (n, gap) gives the host bytes n at a
 time, gap cycles apart, for a program that takes more than a FIFO holds.  'pads': [(cycles later, pin, level or
-None to let go)], what the test does to the pads after the host bytes, for a program that answers somebody.
+None to let go)], what the test does to the pads after the host bytes, for a program that answers somebody.  'od': pads to make open drain (a mask).
 'device': a function of the test's Chip that returns what the other end of the wires does in each clock cycle.
 
 Slow protocols are run faster than life, or a frame would be millions of clock cycles: the program's time
@@ -186,6 +186,17 @@ ZOO = [
          device=gpib_listener, stack='ieee488:dio1=0:dio2=1:dio3=2:dio4=3:dio5=4:dio6=5:dio7=6:dio8=7:dav=8:eoi=9:atn=10', show='ieee488', rate=60e6, scale=1,
          judge=same(['/3f', 'Unlisten', '/40', 'Talk 0', '/24', 'Listen 4', '2a', '*', '49', 'I', '44', 'D', '4e', 'N', '3f', '?', '0a', '[LF]', 'EOI', '*IDN?[LF]']),
          note='the test plays the listener: it answers each DAV edge on NRFD and NDAC'),
+    dict(name='sdcard', title='SD card command line, both ends on the chip: a host thread sends four commands, a card thread checks each CRC-7 and answers', prog='fw:sdcard', start='host', od=1,
+         host=[0, 0x40, 0, 0, 0, 0, 1, 0x48, 0, 0, 0x01, 0xaa, 1, 0x77, 0, 0, 0, 0, 1, 0x69, 0x40, 0x10, 0, 0], feed=(6, 9000), cycles=4000, pins=[0, 1],
+         stack='sdcard_sd:cmd=0:clk=1', show='sdcard_sd', rate=60e6, scale=1,
+         judge=same(['Command: GO_IDLE_STATE (0)', 'Argument: 0x00000000', 'CRC: 0x4a', 'CMD0 (GO_IDLE_STATE): Reset all SD cards',
+                     'Command: SEND_IF_COND (8)', 'Argument: 0x000001aa', 'CRC: 0x43', 'CMD8 (SEND_IF_COND): Send interface condition to card',
+                     'Command: SEND_IF_COND (8)', 'Argument: 0x000001aa', 'CRC: 0x9', 'Reply: R7', 'Voltage accepted: 2.7-3.6V',
+                     'Command: APP_CMD (55)', 'Argument: 0x00000000', 'CRC: 0x32', 'CMD55 (APP_CMD): Next command is an application-specific command',
+                     'Command: Non-existant (55)', 'Argument: 0x00000120', 'CRC: 0x41', 'Reply: R1',
+                     'Command: SD_SEND_OP_COND (41)', 'Argument: 0x40100000', 'CRC: 0x66', 'ACMD41 (SD_SEND_OP_COND): Send HCS info and activate the card init process', 'Reply: R3'],
+                    lambda o: [x for x in o if x.startswith(('Command:', 'Argument:', 'CRC:', 'Reply:', 'CMD', 'ACMD', 'Voltage accepted'))]),
+         note="the decoder prints each CRC-7 without checking it: 0x4a, 0x43 and 0x32 for the three commands, 0x09 and 0x41 for the two answers are the bytes 95, 87, 65, 13 and 83 known from every SD card bring-up; and the card thread answers only a command whose CRC it has checked itself"),
     dict(name='modbus', title='Modbus RTU, 115,200 baud: two requests, each with the CRC the chip computes', prog='fw:modbus', start='modbus',
          host=[6, 0x01, 0x03, 0x00, 0x6b, 0x00, 0x03, 6, 0x11, 0x06, 0x00, 0x01, 0x00, 0x03], cycles=140000, pins=[8],
          stack='uart:rx=0:baudrate=115200,modbus:cschannel=RX:scchannel=TX', show='modbus', rate=60e6, scale=1,
