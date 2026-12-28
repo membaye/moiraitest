@@ -34,13 +34,13 @@ class Svg:
 
 def architecture(path):
     g = Svg(1090, 590, 'Block diagram of Moirai')
-    g.text('Moirai: sixteen threads, one processor, and pins that reach 16 cycles into the past and the future', 20, 28, 15, anchor='start', weight='600')
+    g.text('Moirai: fourteen threads, one processor, and pins that reach 16 cycles into the past and the future', 20, 28, 15, anchor='start', weight='600')
     # left: the host side
     g.box(24, 60, 186, 64, 'host port', ['SPI on 4 pins, and an interrupt:', 'load, start, kill, read the trace'])
     g.box(24, 196, 186, 64, 'program memory', ['SRAM, 512 instructions', 'of 32 bits'], PALE)
     g.box(24, 332, 186, 64, 'host FIFOs', ['4 channels, bytes from', 'the host to threads'])
     # centre: the machine
-    g.box(300, 60, 350, 64, 'threads x 16', ['state, pc, own time, loop count, frame, ancestors'])
+    g.box(300, 60, 350, 64, 'threads x 14', ['state, pc, own time, loop count, frame, ancestors'])
     g.o.append(f'<rect x="300" y="176" width="350" height="104" rx="6" fill="none" stroke="{INK}" stroke-width="1.5"/>')
     g.text('one processor, three stages', 475, 194, 11, SOFT)
     g.box(312, 204, 104, 62, 'F', ['pick the oldest', 'ready thread'])

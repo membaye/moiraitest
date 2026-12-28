@@ -27,7 +27,7 @@ GitHub shows an HTML file as text. To use the page, download it and open it, or 
 
 ## The idea
 
-Most programmable I/O engines get exact timing by giving every thread its own hardware or its own fixed slot. Moirai's 16 threads share one issue slot and still have exact timing, because time is part of the program, not a side effect of running it.
+Most programmable I/O engines get exact timing by giving every thread its own hardware or its own fixed slot. Moirai's 14 threads share one issue slot and still have exact timing, because time is part of the program, not a side effect of running it.
 
 - Each thread has its own logical time; `@neg p` sets it to the moment of the edge. `#n` adds to it. Nothing else changes it.
 - The past is addressable: inputs go into a 16-cycle history. A thread that runs a little late still reads each pin as it was at its logical time, and still finds an edge that has already gone by.
@@ -35,7 +35,7 @@ Most programmable I/O engines get exact timing by giving every thread its own ha
 
 So while a thread stays within the latency, when it was issued cannot be seen at the pins. If it ever falls behind (a pin write later than the latency, a read older than the history, or anything at all 31 cycles late), a flag says so, and the tests compare the chip with the ideal machine right up to that point.
 
-![Block diagram: host port, program memory and FIFOs; sixteen threads, a three-stage processor and four frames; the pin history, the output schedule and the pins; the trace and data memory](docs/img/architecture.svg)
+![Block diagram: host port, program memory and FIFOs; fourteen threads, a three-stage processor and four frames; the pin history, the output schedule and the pins; the trace and data memory](docs/img/architecture.svg)
 
 ## Verilog in, protocol out
 
@@ -143,8 +143,8 @@ The reference model (`tools/golden.py`) is deliberately not a model of the pipel
 ## Known limits
 
 - A pin reacts to a pin in about latency + 4 cycles. The SPI target is tested at 1.9 MHz, the controller at 2.5 MHz.
-- USB is at packet level. There is no enumeration or handshake logic yet.
-- CAN: standard identifiers and data frames only. The receiver times a whole frame from its first edge and does not resynchronise, so the two clocks may differ by 0.15 %; there are no error frames, and a disturbed frame is simply sent again.
+- USB: the full-speed device has the control endpoint and one interrupt endpoint to the host (the keyboard). There is no endpoint that takes data from the host other than control transfers, no suspend and resume, and no host role. Low speed is at packet level.
+- CAN: standard identifiers and data frames only. The receiver times a whole frame from its first edge and does not resynchronise, so the two clocks may differ by 0.15 %; there are no error frames, and a disturbed frame is simply sent again. Two transmitters and a receiver on one chip are as much as the one processor serves on time: when both transmitters start a frame in the same cycle, one thread runs 30 cycles behind its own time, one short of the late flag.
 - SWD: the wire protocol. What is read and written is up to the host.
 - Threads that become ready at the same instant run in thread-number order.
 - The trace memory is 512 records. A fast bus is captured as a ring and read out afterwards.

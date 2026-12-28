@@ -109,11 +109,12 @@ A thread is not much:
 | `tm` | 16 | its logical time |
 | `cnt`, `tf` | 5, 1 | loop counter, and the T flag that tests set and branches read |
 | `fr` | 2 | which frame it works in |
-| `anc`, `par` | 16, 4 | its ancestors as a bit per thread, and its parent |
+| `anc`, `par` | 14, 4 | its ancestors as a bit per thread, and its parent |
 | `wm`, `wp` | 3, 5 | what it is waiting for, and on which pin or channel |
 
-That is 64 bits, in flip-flops, sixteen times. Sixteen is a build option
-(9 to 16); the layout has all sixteen.
+That is 62 bits, in flip-flops, fourteen times. The number of threads is a
+build option (9 to 16). The chip has fourteen: the largest build that meets
+the 60 MHz clock at the slow corner as well (docs/LAYOUT.md).
 
 The registers are not per thread. They are in four **frames**. A frame has
 eight 16-bit registers and the state of the bit engine (section 10): a CRC
@@ -166,7 +167,7 @@ One processor serves all threads, three stages deep:
 ready, take the one that has waited longest; among equals, the lowest number.
 "Waited longest" is the five-bit difference `now[4:0] - tm[4:0]`. This is the
 order rule of the machine: by time, then by thread number. It is one
-comparison tree over sixteen threads, four levels deep.
+comparison tree over the fourteen threads, four levels deep.
 
 **Run on.** A thread whose instruction does not advance time continues in the
 same instant, so F does not pick again: it follows the running thread. The
@@ -241,7 +242,7 @@ after t the slot comes round and `pin_o[tx]` goes to 0 and `pin_oe[tx]` to 1.
 ## 9. Families
 
 `spin` starts a thread in the lowest free slot, at the same instant, as a
-child. Each thread carries its ancestors as sixteen bits (`anc`), copied from
+child. Each thread carries its ancestors as a bit per thread (`anc`), copied from
 the parent with the parent's own bit added. With that:
 
 - `cut` kills every thread that has me among its ancestors: one AND per
