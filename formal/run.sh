@@ -10,14 +10,16 @@ echo "| proof | what it shows | result | seconds |"
 echo "|---|---|---|---|"
 run() {  # file task description.  The table goes to standard output; the end of a log that did not pass, to standard error.
   s=$(date +%s)
-  sby -f "$1.sby" "$2" > "$1_$2.log" 2>&1
+  sby -f -d "$1_$2" "$1.sby" "$2" > "$1_$2.log" 2>&1
   r=$(sed -n 's/.*DONE (\([A-Z]*\).*/\1/p' "$1_$2.log" | tail -1)
   [ "$r" = PASS ] || { fail=1; echo "--- $1 $2: ${r:-ERROR}" >&2; tail -30 "$1_$2.log" >&2; }
   echo "| $1 $2 | $3 | ${r:-ERROR} | $(( $(date +%s) - s )) |"
 }
 slices() {  # threads description: the family statements, one task for each thread, several at a time
+  # (-d gives every task a directory and a status file of its own.  Without it the tasks of one .sby file
+  # share a status file, and two that start together can fail before they have proved anything.)
   s=$(date +%s); r=PASS
-  seq 0 $(($1 - 1)) | xargs -P "$(nproc 2>/dev/null || echo 2)" -I{} sh -c "sby -f core.sby fam$1_{} > core_fam$1_{}.log 2>&1"
+  seq 0 $(($1 - 1)) | xargs -P "$(nproc 2>/dev/null || echo 2)" -I{} sh -c "sby -f -d core_fam$1_{} core.sby fam$1_{} > core_fam$1_{}.log 2>&1"
   for k in $(seq 0 $(($1 - 1))); do
     grep -q 'DONE (PASS' "core_fam$1_$k.log" || { r=FAIL; echo "--- core fam$1_$k" >&2; tail -30 "core_fam$1_$k.log" >&2; }
   done
