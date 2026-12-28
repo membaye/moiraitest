@@ -972,12 +972,15 @@ class Compiler:
                         s.err(x.ln, f'{p} is given two levels in the same instant (the other is on line {l0}). Verilog keeps the last one; '
                                     'the chip would keep the lower. Let time pass between them, or give the pin its level once')
                 cur[p] = {(c, x.ln)}
-            if passes(x): cur = {}
+            # Time passes after the instruction.  A thread it starts begins in the instant of the instruction itself,
+            # before that: "spin b #3" starts b now and lets three cycles pass for the thread that started it.
+            kid = at[x.text.replace(',', ' ').split()[1]] if x.op() == 'spin' else None
             for j in nexts(i, x):
+                nxt = cur if j == kid or not passes(x) else {}
                 old = state.get(j)
-                if old is None: state[j] = {p: set(v) for p, v in cur.items()}; work.append(j); continue
+                if old is None: state[j] = {p: set(v) for p, v in nxt.items()}; work.append(j); continue
                 grew = False
-                for p, v in cur.items():
+                for p, v in nxt.items():
                     if not v <= old.get(p, set()): old.setdefault(p, set()).update(v); grew = True
                 if grew: work.append(j)
 

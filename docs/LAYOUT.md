@@ -93,6 +93,7 @@ again once it knows where things are:
 | `d4nm5` | 7 / 5 | 103.6 / 66.1 / 154.4 | +1.482 | +0.093 | 37,764, 564,371 |
 | `d4nm6` | 8 / 6 | 111.2 / 70.9 / 156.0 | +2.500 | +0.093 | 38,410, 575,829 |
 | `d4nm7` | 9 / 7 | 102.3 / 63.5 / 154.0 | +0.849 | +0.094 | 38,785, 587,069 |
+| `d4nm8` | 10 / 8 | stopped at five and a half hours, in detailed routing; repair had reached +4.9 ns with 1,676 endpoints short | | | |
 | `d2nm6`: two rounds | 8 / 6 | 104.6 / 64.8 / 157.3 | +1.158 | +0.089 | 37,392, 565,784 |
 | **`d4nm6h15`: the build that is submitted** | 8 / 6, hold repair to 0.15 and 0.1 ns | **106.1 / 65.3 / 153.3** | **+1.288** | **+0.142** | 39,865, 599,458 |
 | `d4nm6t16`: 16 threads | 8 / 6 | failed after the clock tree: no legal place for the cells | | | |
@@ -103,7 +104,7 @@ routing, one endpoint short or none, against +2.9 with 250 short), so it can
 be asked for more: with 7 / 5 to 9 / 7 it reaches +4.2 to +5.1, and five
 layouts of five came out 0.8 to 2.5 ns above the slow corner's check, 1.5 on
 average. Asking for 9 / 7 is past the best: repair was short of it on 1,149
-endpoints. The layout that is submitted is in the middle of the five and has
+endpoints, and 10 / 8 did not finish. The layout that is submitted is in the middle of the five and has
 the widest hold margin, by choice: its neighbour `d4nm6` is faster in its one
 draw, and the 0.05 ns of hold slack between them is not a draw.
 
@@ -114,10 +115,11 @@ was (`12c03b7`, hold repair to 0.15 and 0.1 ns):
 |---|---|---|
 | `d4n` | 6 / 4 | repair reached +0.75 ns with 1,536 endpoints short; detailed routing stopped with 2,093 violations after ten passes |
 | `d4nm6`, `d4nm6h10` | 8 / 6 | repair reached +0.3 and +0.4 ns with about 2,000 endpoints short; detailed routing stopped with 1,657 and 1,670 violations |
+| `d4nm8` | 10 / 8 | repair reached +0.5 ns with 2,108 endpoints short; detailed routing stopped with 1,041 violations |
 | `d2nm6`: two rounds | 8 / 6 | passed: 109.7 / 70.2 / 146.3 MHz, +2.353 ns at the slow corner, hold +0.078 at the fast one, 39,422 cells, 604,950 um2 |
 
-One of four routed, and that one is as fast as the best above. With the
-rebuilt kernel nine of nine routed. So the old kernel can be laid out this
+One of five routed, and that one is as fast as the best above. With the
+rebuilt kernel nine of ten did, all but the one asked for 10 / 8. So the old kernel can be laid out this
 fast, with two rounds of restructuring and not with five; what the rebuilt
 one buys is that the result does not hang on which.
 

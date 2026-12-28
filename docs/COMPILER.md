@@ -129,7 +129,12 @@ The random tests found each of these.
    (0 under 1 under z). In a straight run of code the compiler drops the
    earlier write. Otherwise it follows every path from one passing of time to
    the next, through forks and joins, and refuses the program if a later level
-   could be above an earlier one, naming both lines.
+   could be above an earlier one, naming both lines. One such path was missed
+   until 28 December. When the branches of a fork begin with delays the parent
+   starts each as its delay comes up, so the instruction that starts one branch
+   also carries the wait for the next; the check let that wait pass before it
+   entered the branch, which really starts before it. A random program in CI
+   wrote a pin, forked, and wrote it again at once in such a branch.
 2. **A thread that reads a pin in the very cycle it changes, having arrived
    there by a delay.** Verilog leaves the order open. The chip always sees the
    new level. Nothing to compile differently; the checker counts such reads

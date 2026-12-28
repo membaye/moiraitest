@@ -7,7 +7,7 @@
 import os, random, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import svcheck, devices, zoo
+import svcheck, mosv, devices, zoo
 SV = os.path.join(HERE, '..', 'sv')
 RTL = os.path.exists(os.path.join(HERE, '..', 'sim', 'obj', 'sys_tb'))      # sh sim/build.sh: then the RTL runs each program too
 
@@ -90,8 +90,38 @@ def cases():
             yield e['prog'][3:], e['title'][:22], dict(cycles=e['cycles'] + 500, host={'0': e['host'][:16]}, params=e.get('params'))
     yield 'i2c', 'the clock held low', dict(cycles=75000, host={'0': [3, 0xa0, 0x55, 0x66]}), I2CTarget([], hang_after=1)
 
-def main():
+# Programs the compiler has to refuse, and the phrase its refusal has to contain; each with a neighbour it has to take.
+REFUSED = [
+    # a branch starts in the instant of the instruction that starts it, even when that instruction then lets time
+    # pass for the parent (the second branch's delay): found by svfuzz in CI on 28 December 2026
+    ('a pin written, then written again at once by a branch of a fork',
+     """module t ((* pin = 0 *) output logic o);
+  import moirai::*;
+  initial begin
+    #5; o = 0;
+    fork
+      begin %s o = 1; #20; end
+      begin #3; #8; end
+    join
+  end
+endmodule
+""", 'two levels in the same instant'),
+]
+
+def refusals():
     bad = 0
+    for what, text, phrase in REFUSED:
+        try: mosv.compile_sv(text % ''); got = 'compiled'
+        except mosv.SvError as e: got = str(e)
+        try: mosv.compile_sv(text % '#1;'); ok2 = True
+        except mosv.SvError as e: ok2 = False
+        ok = phrase in got and ok2
+        print(f"refused   {what}: {'yes, and its neighbour with a delay is taken' if ok else 'NO: ' + (got if phrase not in got else 'the neighbour is refused too')}")
+        bad += not ok
+    return bad
+
+def main():
+    bad = refusals()
     for name, what, stim, *dev in cases():
         r = svcheck.check(os.path.join(SV, name + '.sv'), stim, device=dev[0] if dev else None, rtl=RTL)
         if dev and name == 'i2c' and not dev[0].hang_after and dev[0].mem != [0x12, 0xef, 0x77]:
