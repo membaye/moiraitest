@@ -258,6 +258,75 @@ class Host:
         s.addr = address
         return d
 
+def abuse(s, address, strings=True):
+    """What a device must put up with, after it has an address.  `s` is the Host.  Raises on the first thing
+    the device gets wrong; returns the number of things tried."""
+    n = 0
+    def expect(p, pid, what):
+        if (p.pid if p else None) != pid: raise UsbError(f'{what}: expected {NAMES.get(pid, "silence")}, got {p}')
+    get_dev = [0x80, 6, 0, 1, 0, 0, 18, 0]
+    # tokens that are not ours: another address, another endpoint, a damaged CRC5
+    for bits, what in ((token_bits(IN, address ^ 1, 0), 'IN to the next address'), (token_bits(IN, address, 1), 'IN to endpoint 1'),
+                       (token_bits(IN, address, 0)[:-1] + [1 - token_bits(IN, address, 0)[-1]], 'IN with a wrong CRC5'),
+                       (token_bits(IN, 0, 0), 'IN to address 0')):
+        if address == 0 and 'address 0' in what: continue
+        yield from s.send(bits, what); p = yield from s.receive(what); expect(p, None, what); yield from s.gap_(); n += 1
+    # a SETUP whose data is damaged gets no handshake; the same SETUP sent again is taken
+    bits = data_bits(DATA0, get_dev); bits[20] ^= 1
+    yield from s.send(token_bits(SETUP, address, 0), 'SETUP'); yield from s.gap_()
+    yield from s.send(bits, 'DATA0 with a wrong CRC16'); p = yield from s.receive('damaged SETUP'); expect(p, None, 'a SETUP with a wrong CRC16'); yield from s.gap_(); n += 1
+    d = yield from s.control_in(address, get_dev, 18)
+    if d != DEVICE: raise UsbError(f'device descriptor after a damaged SETUP: {d}')
+    # traffic for other devices, data packets included, and a start of frame between every two packets of ours
+    for _ in range(3):
+        yield from s.sof()
+        yield from s.send(token_bits(OUT, address ^ 3, 2), 'OUT to another device'); yield from s.gap_()
+        yield from s.send(data_bits(DATA1, [0xff, 0x00, 0xff, 0xfe, 0x7f, 0xff, 0xff, 0xff, 0x01]), 'its data')
+        p = yield from s.receive('data for another device'); expect(p, None, 'data for another device'); yield from s.gap_(); n += 1
+    # the host does not acknowledge a data packet: the device must send the same one again, same toggle
+    p = yield from s.setup(address, 0, get_dev); expect(p, ACK, 'SETUP')
+    first = None
+    for k in range(400):
+        p = yield from s.in_(address, 0, ack=False)
+        if p is not None and p.pid != NAK: break
+        yield from s.idle(20)
+    expect(p, DATA1, 'first IN'); first = p.data
+    p = yield from s.in_(address, 0); expect(p, DATA1, 'IN after a missing ACK')
+    if p.data != first: raise UsbError(f'after a missing ACK the device sent {p.data}, not {first} again')
+    n += 1
+    # a new SETUP in the middle of that transfer: the old one is dropped, the new one answered from its start
+    d = yield from s.control_in(address, get_dev, 18)
+    if d != DEVICE: raise UsbError(f'device descriptor after an abandoned transfer: {d}')
+    n += 1
+    # a request the device does not know: STALL, until the next SETUP
+    p = yield from s.setup(address, 0, [0x80, 0, 0, 0, 0, 0, 2, 0]); expect(p, ACK, 'SETUP of GET_STATUS')
+    for k in range(400):
+        p = yield from s.in_(address, 0)
+        if p is not None and p.pid != NAK: break
+        yield from s.idle(20)
+    expect(p, STALL, 'IN after an unsupported request')
+    p = yield from s.in_(address, 0); expect(p, STALL, 'the next IN')
+    d = yield from s.control_in(address, get_dev, 18)
+    if d != DEVICE: raise UsbError(f'device descriptor after a STALL: {d}')
+    n += 1
+    # a descriptor that does not exist: STALL as well
+    r = yield from s.control_in(address, [0x80, 6, 9, 3, 0, 0, 255, 0], 255)
+    if r is not None: raise UsbError(f'a string that does not exist was answered with {r}')
+    n += 1
+    # bytes full of ones in both directions: stuffed bits in a request (ignored, but acknowledged) and in an answer
+    p = yield from s.setup(address, 0, [0x40, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00]); expect(p, ACK, 'a SETUP full of ones')
+    if strings:
+        d = yield from s.control_in(address, [0x80, 6, 3, 3, 9, 4, 255, 0], 255)
+        if d != DESCRIPTORS[0x0303]: raise UsbError(f'the descriptor full of ones came back as {d}')
+    n += 1
+    # a bus reset: the old address is forgotten, address 0 answers
+    yield from s.reset(400); yield from s.sof()
+    if address:
+        yield from s.send(token_bits(IN, address, 0), 'IN to the old address'); p = yield from s.receive('old address'); expect(p, None, 'the old address after a reset'); yield from s.gap_()
+    d = yield from s.control_in(0, get_dev, 18)
+    if d != DEVICE: raise UsbError(f'device descriptor at address 0 after a reset: {d}')
+    return n + 1
+
 class Bus:
     """The two wires: a 1.5 kOhm pull-up on D+ at the device (that is how a full-speed device announces
     itself), 15 kOhm pull-downs at the host.  Whoever drives wins; two drivers at once are an error."""
@@ -300,7 +369,8 @@ DEVICE = [18, 1, 0x10, 0x01, 0, 0, 0, 8, 0x09, 0x12, 0x01, 0x00, 0x00, 0x01, 1, 
 CONFIG = [9, 2, 18, 0, 1, 1, 0, 0x80, 50,       # one configuration, bus powered, 100 mA
           9, 4, 0, 0, 0, 0xff, 0, 0, 0]         # one interface, vendor specific, no endpoints but 0
 DESCRIPTORS = {0x0100: DEVICE, 0x0200: CONFIG, 0x0300: [4, 3, 0x09, 0x04],
-               0x0301: string_desc('Moirai'), 0x0302: string_desc('Protocol emulator')}
+               0x0301: string_desc('Moirai'), 0x0302: string_desc('Protocol emulator'),
+               0x0303: [16, 3] + [0xff, 0xff, 0x7f, 0xff, 0xfe, 0xff, 0x3f, 0xfc, 0xff, 0xff, 0xff, 0xff, 0x00, 0xfd]}     # stuffing, every way
 
 def image(desc=DESCRIPTORS, DIR=16, base=64, tokens=256):
     """Data memory for fw/usb_fs.s, as 16-bit halves: the directory at DIR, the descriptors after it, and at
