@@ -148,3 +148,89 @@ class SwdTarget:
                 good = bin(s.sh).count('1') & 1 == dio; s.log.append(('write', s.a, s.sh, good)); s.state = 'idle'
                 if good and s.a in (1, 2): s.reg[s.a] = s.sh
         return s.drive
+
+
+def uart_bytes(levels, bit, stop=1):
+    """Bytes of an asynchronous line sampled once a cycle (8 data bits, least significant first)."""
+    out = []; t = 1; n = len(levels)
+    while t < n:
+        if levels[t - 1] and not levels[t]:
+            mid = t + bit // 2
+            if mid + 9 * bit >= n: break
+            if levels[mid]: t += 1; continue
+            out.append((t, sum(levels[mid + (k + 1) * bit] << k for k in range(8)), all(levels[mid + (9 + s) * bit] for s in range(stop) if mid + (9 + s) * bit < n)))
+            t = mid + 9 * bit
+        else: t += 1
+    return out
+
+
+def dshot_frames(levels, bit=100):
+    """16-bit DShot frames from a line sampled once a cycle: (throttle and telemetry bit, checksum right)."""
+    out = []; t = 1; cur = []
+    while t < len(levels):
+        if levels[t] and not levels[t - 1]:
+            w = 0
+            while t + w < len(levels) and levels[t + w]: w += 1
+            cur.append(int(w > bit // 2)); t += w
+            if len(cur) == 16:
+                v = int(''.join(map(str, cur)), 2); d = v >> 4
+                out.append((d, (d ^ d >> 4 ^ d >> 8) & 15 == v & 15)); cur = []
+        else:
+            t += 1
+    return out
+
+
+def dmx_packets(levels, bit=240):
+    """DMX512 packets from a line sampled once a cycle: (break length, mark length, slots, every slot had two stop bits)."""
+    out = []; t = 1; n = len(levels)
+    while t < n:
+        if levels[t - 1] and not levels[t]:
+            w = 0
+            while t + w < n and not levels[t + w]: w += 1
+            if w > 20 * bit:                              # a break
+                m = 0
+                while t + w + m < n and levels[t + w + m]: m += 1
+                tail = levels[t + w + m:]
+                nxt = next((i for i in range(1, len(tail)) if not any(tail[i:i + 13 * bit]) and len(tail[i:i + 13 * bit]) == 13 * bit), len(tail))
+                by = uart_bytes([1] + tail[:nxt], bit, stop=2)
+                out.append((w, m, [b for _, b, _ in by], all(ok for _, _, ok in by))); t += w + m + nxt
+                continue
+            t += w
+        else: t += 1
+    return out
+
+
+def lin_frames(levels, bit=3125):
+    """LIN frames from a line sampled once a cycle: (identifier, parity right, data, checksum right)."""
+    out = []; t = 1; n = len(levels)
+    while t < n:
+        if levels[t - 1] and not levels[t]:
+            w = 0
+            while t + w < n and not levels[t + w]: w += 1
+            if w >= 13 * bit - 2:
+                by = uart_bytes(levels[t + w - 1:], bit)
+                if len(by) >= 3 and by[0][1] == 0x55:
+                    pid = by[1][1]; i = pid & 63; b = lambda k: i >> k & 1
+                    par = (b(0) ^ b(1) ^ b(2) ^ b(4)) | ((b(1) ^ b(3) ^ b(4) ^ b(5) ^ 1) << 1)
+                    data = [x for _, x, _ in by[2:-1]]; s = pid
+                    for x in data: s += x; s -= 255 if s > 255 else 0
+                    out.append((i, pid >> 6 == par, data, by[-1][1] == s ^ 255))
+                t = n
+            else: t += w
+        else: t += 1
+    return out
+
+
+def i2s_samples(bclk, ws, sd):
+    """(channel, 16-bit sample) from the three lines sampled once a cycle; channel 0 is left."""
+    out = []; sh = []; chan = None; prev_ws = None
+    for t in range(1, len(bclk)):
+        if bclk[t] and not bclk[t - 1]:
+            if prev_ws is not None and ws[t] != prev_ws:      # the word select moved: this bit still belongs to the old word
+                sh.append(sd[t])
+                if chan is not None and len(sh) == 16: out.append((chan, int(''.join(map(str, sh)), 2)))
+                sh = []; chan = ws[t]
+            else: sh.append(sd[t])
+            prev_ws = ws[t]
+    return out
+

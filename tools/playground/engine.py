@@ -64,7 +64,7 @@ def parse_setup(text):
         try:
             head, _, rest = t.partition(':'); w = head.split(); k = w[0].lower(); kv = dict(x.split('=') for x in w[1:] if '=' in x)
             if k == 'latency': S['lat'] = int(w[1]); assert 1 <= S['lat'] <= 16, 'latency is 1 to 16'
-            elif k == 'cycles': S['cycles'] = int(w[1]); assert 1 <= S['cycles'] <= 200000, 'cycles: 1 to 200000'
+            elif k == 'cycles': S['cycles'] = int(w[1]); assert 1 <= S['cycles'] <= 1000000, 'cycles: 1 to 1000000'
             elif k == 'start':
                 f = int(w[w.index('frame') + 1]) if 'frame' in w else 0; at = int(w[w.index('at') + 1]) if 'at' in w else 8
                 S['start'].append((w[1], f, at))

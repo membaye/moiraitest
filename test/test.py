@@ -646,3 +646,29 @@ async def loop_delay(dut):
         assert len(c.qw[0]) == 1 and len(c.qw[1]) == 1 and c.qw[1][0] - c.qw[0][0] == lat + 4, (lat, c.qw[0], c.qw[1])
         assert (await c.flags()) & 0x80 == 0
 
+@cocotb.test()
+async def four_more_from_systemverilog(dut):
+    """sv/dshot.sv, dmx.sv, lin.sv and i2s.sv on the chip, each read back from its pins by a decoder of tools/devices.py."""
+    import devices
+    c = Chip(dut); await c.start(lat=16)
+    async def record(name, data, cycles, **params):
+        await c.kill(); await c.load_sv(name, **params); await c.go(0); await c.clk(60)
+        lv = []; c.hooks = [lambda: lv.append(c.uo)]
+        await c.send(0, data); await c.clk(cycles); c.hooks = []
+        assert (await c.flags()) & 0xE0 == 0, name
+        return lv
+    bit = lambda lv, k: [x >> k & 1 for x in lv]
+    lv = await record('dshot', [0x41, 0x23, 0x00, 0x00, 0x0f, 0xff, 0x08, 0x01], 9000)
+    assert devices.dshot_frames(bit(lv, 0)) == [(0x123, True), (0x000, True), (0xfff, True), (0x801, True)], devices.dshot_frames(bit(lv, 0))
+    slots = [0, 10, 20, 255, 0x55, 0xaa, 1]
+    lv = await record('dmx', [len(slots)] + slots, 6000 + 720 + len(slots) * 2640 + 800)
+    assert devices.dmx_packets(bit(lv, 0)) == [(6000, 720, slots, True)], devices.dmx_packets(bit(lv, 0))
+    lv = await record('lin', [0x23, 3, 0x11, 0x22, 0xf0], 80 * 313, BIT=313)
+    assert devices.lin_frames(bit(lv, 0), 313) == [(0x23, True, [0x11, 0x22, 0xf0], True)], devices.lin_frames(bit(lv, 0), 313)
+    lv = await record('lin', [0x3c, 2, 0xff, 0xff], 70 * 313, BIT=313)          # the checksum's carry comes round twice
+    assert devices.lin_frames(bit(lv, 0), 313) == [(0x3c, True, [0xff, 0xff], True)], devices.lin_frames(bit(lv, 0), 313)
+    words = [0x1234, 0xabcd, 0x8001, 0x7ffe, 0x0000, 0xffff]
+    lv = await record('i2s', [b for w in words + [0, 0] for b in (w >> 8, w & 255)], 7 * 640)
+    got = devices.i2s_samples(bit(lv, 0), bit(lv, 1), bit(lv, 2))
+    assert got[:5] == [(1, 0xabcd), (0, 0x8001), (1, 0x7ffe), (0, 0x0000), (1, 0xffff)], got
+

@@ -78,6 +78,11 @@ def cases():
     yield 'onewire', 'nobody on the wire', dict(cycles=95000, host={'0': [0, 1, 0x33, 0]})
     # a write, a read, an address nobody answers, then a target that never lets go of the clock
     yield 'i2c', 'write, read, no answer', dict(cycles=52000, host={'0': [3, 0xa0, 0x12, 0xef, 3, 0xa1, 2, 0x42, 0x99, 2, 0xa0, 0x77]}), I2CTarget([0x3c, 0x81])
+    # more programs that only send: the three-way comparison is the test here, the decoders of tools/devices.py are in test/test.py
+    yield 'dshot', 'three throttle frames', dict(cycles=7000, host={'0': [0x41, 0x23, 0x00, 0x00, 0xff, 0xff]})
+    yield 'dmx', 'a packet of five slots', dict(cycles=40000, host={'0': [5, 0, 10, 20, 255, 0x55]})
+    yield 'lin', 'a frame of three bytes', dict(cycles=290000, host={'0': [0x23, 3, 0x11, 0x22, 0xf0]})
+    yield 'i2s', 'four samples', dict(cycles=6000, host={'0': [0x12, 0x34, 0xab, 0xcd, 0x80, 0x01, 0x7f, 0xfe, 0, 0, 0, 0]})
     yield 'i2c', 'the clock held low', dict(cycles=75000, host={'0': [3, 0xa0, 0x55, 0x66]}), I2CTarget([], hang_after=1)
 
 def main():
