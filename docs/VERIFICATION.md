@@ -153,7 +153,7 @@ Weak points: a quarter of the random programs are refused (they are written with
 
 [formal/README.md](../formal/README.md) lists what is proved for every program and every input: the kernel's three rules and its late flag, every instruction against a second writing of the instruction set, the pipeline, the waits, the families and what each family instruction does, the trace and data memory, the host port and the FIFOs. The blocks are proved separately, each with everything around it left free, and what one assumes of another (a record is offered only when there is room, an acknowledge answers a request) is asserted in the other's proof.
 
-Every proof is run against planted faults, 136 of them, and a proof that still passes with its fault in place counts as a broken proof. That has caught proofs twice.
+Every proof is run against planted faults, 140 of them, and a proof that still passes with its fault in place counts as a broken proof. That has caught proofs twice.
 
 - The five statements about the ancestry of threads are too much for the solver at once beyond six threads. For 14 and 16 threads they are proved a thread at a time, each task taking all the statements as given for the cycle before. The first version of those tasks passed for every thread, and went on passing with three of the four planted family faults in place. A property written inside a clocked block is looked at one step late, and that was the very state the assumption covered: each task assumed what it was there to prove.
 - The proof of what `usurp` does took the ancestry to be in order after the instruction as well as before it, and so could not see a `usurp` that left it out of order. Two planted faults passed.

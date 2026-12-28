@@ -33,6 +33,9 @@ for nt in (14, 16):
     for k in range(nt):
         output("fam%d_%d prove nt%d g_fam g_k%d" % (nt, k, nt, k))
 --pycode-end--
+store14  prove nt14 g_store
+store16  prove nt16 g_store
+store6   prove nt6  g_store
 kin14    prove nt14 g_kin
 kin16    prove nt16 g_kin
 kin6     prove nt6  g_kin
@@ -79,6 +82,7 @@ g_family: read_verilog -formal -D FORMAL -D F_FAMILY moirai_core.v
 for k in range(16):
     output("g_k%d: read_verilog -formal -D FORMAL -D F_FAMILY -D F_FAM_K=%d moirai_core.v" % (k, k))
 --pycode-end--
+g_store:  read_verilog -formal -D FORMAL -D F_STORE moirai_core.v
 g_kin:    read_verilog -formal -D FORMAL -D F_KIN moirai_core.v
 g_kincov: read_verilog -formal -D FORMAL -D F_KIN -D F_KINCOV moirai_core.v
 g_cover:  read_verilog -formal -D FORMAL -D F_PAST -D F_FUTURE -D F_COVER moirai_core.v
@@ -97,3 +101,4 @@ pipe_props.vh
 wait_props.vh
 family_props.vh
 kin_props.vh
+store_props.vh

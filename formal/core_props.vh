@@ -234,3 +234,7 @@
 `ifdef F_WAIT
 `include "wait_props.vh"
 `endif
+
+`ifdef F_STORE
+`include "store_props.vh"
+`endif

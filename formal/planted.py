@@ -295,6 +295,15 @@ FAULTS = [
      "wire [15:0] tm_w  = fx ? (pop_wait ? xt : nt)   : tm[xth];", "wire [15:0] tm_w  = tm[xth];", 'core.sby', 'wait'),
     ('write-back: an instruction that is tried again moves its thread on', 'moirai_core.v',
      "wire [8:0]  pc_w  = fx ? (pop_wait ? xpc : npc) : pc[xth];", "wire [8:0]  pc_w  = xv ? (pop_wait ? xpc : pcp1) : pc[xth];", 'core.sby', 'pipe'),
+    # ---- the saved state of a thread that runs on (store_props.vh)
+    ('store: a thread put away is given another time than the old rule gives', 'moirai_core.v',
+     "wire [15:0] tm_w  = fx ? (pop_wait ? xt : nt)   : tm[xth];", "wire [15:0] tm_w  = fx ? (pop_wait ? xt : nt + 16'd1)   : tm[xth];", 'core.sby', 'store14'),
+    ('store: the flag is saved while the thread runs on and not when it is put away', 'moirai_core.v',
+     "wire        tf_w  = fx ? nfl : tf[xth];", "wire        tf_w  = (fx & runs) ? nfl : tf[xth];", 'core.sby', 'store14'),
+    ('store: the pick may take the thread that is in X', 'moirai_core.v',
+     "rdy[k] = (st[k] == S_READY) & ~(xv & xth == k[TW-1:0]) & ~(dv & dth == k[TW-1:0]);", "rdy[k] = (st[k] == S_READY) & ~(dv & dth == k[TW-1:0]);", 'core.sby', 'store14'),
+    ('store: a thread that runs on is fetched as if it were new', 'moirai_core.v',
+     "if (wrong)       begin dth <= xth;  dpc <= npc;      dnew <= 1'b0; end", "if (wrong)       begin dth <= xth;  dpc <= npc;      dnew <= 1'b1; end", 'core.sby', 'store14'),
     # ---- found by tools/mutate.py on 28 December: lockstep missed it in 1,500 programs
     ('order: a thread runs on to the present instant, where another may be due', 'moirai_core.v',
      "is_w & hfound & (hk != 4'd0);", "is_w & hfound & (hk == 4'd0);", 'core.sby', 'order16'),

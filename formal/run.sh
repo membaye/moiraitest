@@ -63,6 +63,8 @@ slices 14 "the same for the 14-thread build that is laid out, a thread at a time
 [ "$what" = rest ] || slices 16 "the same for the 16-thread build"
 run core kin14     "fork, cut, usurp, join and end do to the family what docs/ISA.md says, and a thread that waits for its descendants is never left waiting"
 [ "$what" = rest ] || run core kin16 "the same in the 16-thread build"
+run core store14   "a thread's saved state is written after every instruction that takes effect, not only when the thread is put away: outside the pipeline it is what the old rule would have left, and only there is it read"
+run core store16   "the same in the 16-thread build"
 run core kincov    "a cut, a usurp with a sibling, a fork with ancestors, a join that resumes and one that has nothing to wait for all occur"
 run core cover   "the situations the four proofs speak about do occur"
 run core synccov "so do delays that follow a line: the edge early, on time, late, and none"
