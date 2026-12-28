@@ -1,16 +1,111 @@
 # Layout: what the flow has told us so far
 
-Nothing here is a result on silicon. The full 16-thread build passes the layout
-flow, the Tiny Tapeout precheck and the gate-level tests in CI. The layout in
-`main` (commit `b066b3b`, 27 December) runs at 72.5 MHz at the typical corner.
-The RTL has since gained the line-following delay that full-speed USB needs,
-and the settings a margin for timing repair: on the `layout` branch that gives
-82.9 MHz typical, 52.7 MHz at the slow corner and 124.6 MHz at the fast one
-(28 December, below).
+Nothing here is a result on silicon. The layout that is submitted is the
+14-thread build: it passes the layout flow, the Tiny Tapeout precheck and the
+gate-level tests in CI, and runs at 100.0 MHz at the typical corner, 62.2 MHz
+at the slow one and 150.1 MHz at the fast one (28 December, below). The
+16-thread build passes the same checks at 82.9 / 52.7 / 124.6 MHz.
 This page records what each layout run measured, what was changed because of
 it, and how to run the next experiment. The newest runs are first.
 
 ![Floorplan, to scale](img/floorplan.svg)
+
+## Runs 80 to 111, 28 December: fourteen threads, and 60 MHz at the slow corner
+
+**Sixteen threads do not get there by asking.** The margins of `m4` (6 ns
+after the clock tree, 4 ns after global routing) were the right amount to ask
+for. More gives one MHz or no layout at all, and less gives less:
+
+| variant (16 threads) | asked for | result | clock MHz typ / slow / fast | slow corner | hold at the fast corner | cells, um2 |
+|---|---|---|---|---|---|---|
+| `m4`, laid out again as the checked-in build (`9508406`) | 6 / 4 ns | passed, and the precheck, and 27 protocol tests on its netlist | 82.9 / 52.7 / 124.6 | 152 endpoints short, the worst by 2.36 ns | +0.062 | 37,672, 570,573 |
+| `m8` | 10 / 8 | passed | 84.4 / 53.6 / 128.7 | 34 short, 2.06 | +0.090 | 38,695, 595,504 |
+| `m5`, `m6`, `p8g4` | 7 / 5, 8 / 6, 8 / 4 | stopped at five and a half hours: the first two still in repair, the third in detailed routing | | | | |
+| `p6g2` | 6 / 2 | passed | 80.5 / 50.6 / 124.4 | 265 short, 3.16 | +0.059 | 37,659, 570,201 |
+| `d60` | 6 / 4, density 60 | passed | 75.3 / 47.7 / 115.4 | 81 short, 4.35 | +0.078 | 37,726, 569,284 |
+| `hold05` | 6 / 4, hold repair to 0.05 ns | passed | 79.5 / 50.2 / 122.1 | 21 short, 3.34 | +0.047 | 35,911, 541,326 |
+| `t16tr10`, `t16tr07` | 6 / 4, and no output may take longer than 1.0 or 0.75 ns to switch | passed | 88.8 / 56.3 / 135.6 and 89.2 / 56.8 / 136.4 | 6 and 3 short, 1.15 and 1.02 | +0.073, +0.077 | 37,940, 572,276 and 38,223, 575,803 |
+
+The last row is the one new thing in it. `MAX_TRANSITION_CONSTRAINT` had never
+been set, so the only limit on how slowly an output switches was the
+library's own, 2.5 ns. With a limit of 1 ns the repair steps size the slowest
+drivers before timing repair starts, and the 16-thread build gains 4 MHz at
+the slow corner. It still misses 60.
+
+**Fourteen threads make it.** Two threads fewer are 156 flip-flops fewer
+and, more to the point, two fewer of everything the slowest paths fan out to:
+
+| variant (14 threads) | what differs | result | clock MHz typ / slow / fast | slack at the slow corner | hold at the fast corner | cells, um2 |
+|---|---|---|---|---|---|---|
+| `m6t14` | asked 8 / 6 ns | passed, in 5 h | 96.7 / 60.3 / 148.1 | +0.014 ns | +0.099 | 36,114, 558,636 |
+| `t14` | asked 6 / 4 | passed, in 2 h | 97.4 / 61.4 / 150.8 | +0.303 | +0.085 | 35,359, 541,932 |
+| `tns20` | 8 / 6, repair after routing works on the worst fifth of the endpoints | passed | 98.0 / 61.6 / 150.8 | +0.370 | +0.088 | 35,842, 552,425 |
+| `tr10m4` | 6 / 4, outputs switch within 1.0 ns | passed | 94.7 / 59.2 / 145.3 | 6 endpoints short, 0.29 | +0.091 | 35,533, 544,166 |
+| the host port of 28 December (`d305f6b`) | 6 / 4, the RTL that follows | passed, and the precheck | 96.2 / 61.0 / 147.5 | +0.206 | +0.091 | 35,789, 544,530 |
+| **the build that is submitted** (`039b739`) | 6 / 4, the RTL as it stands | **passed: flow, precheck, 30 protocol tests on its netlist** | **100.0 / 62.2 / 150.1** | **+0.527** | +0.079 | 35,687, 543,298 |
+| `sbuf`, `ssize` | the same with buffering, or sizing, done in synthesis | passed | 98.2 / 61.3 / 149.3 and 100.0 / 62.2 / 150.1 | +0.285, +0.527 | +0.091, +0.079 | 538,795 and 543,298 um2 |
+| `hold15` | hold repair to 0.15 ns after the clock tree and 0.10 after routing | passed | 97.0 / 62.1 / 146.0 | +0.502 | **+0.149** | 36,936, 562,919 |
+| `cu15` | clock uncertainty 0.15 ns instead of 0.1 | passed | 89.6 / 57.2 / 135.1 | 1 endpoint short, 0.89 | +0.068 | 37,048, 563,544 |
+| `cu20` | clock uncertainty 0.2 ns | passed | 95.2 / 61.4 / 142.3 | +0.300 | +0.070 | 37,637, 573,858 |
+| `t13`, `t12` | 13 and 12 threads | passed | 95.8 / 61.6 / 138.8 and 99.7 / 62.4 / 153.4 | +0.364, +0.568 | +0.101, +0.068 | 34,951, 533,241 and 33,545, 516,200 |
+| `gaintr10` | buffers put in before placement, outputs within 1.0 ns | failed: 600,599 um2 of cells after the clock tree, and no legal place for them | | | | |
+| `gain`, `sbufgain` | buffers put in before placement, without that limit; the second with buffering in synthesis as well | still in timing repair after four hours when this was written | | | | |
+| `tr15`, `tr10`, `tr07`, `tr10grd`, `tr10fo6`, `tr10g2`; `m8t14` | 8 / 6 with a limit on switching time of 1.5, 1.0 or 0.75 ns; 10 / 8 without one | stopped at five and a half hours, still in timing repair | | | | |
+
+Six layouts of the 14-thread build with 6 / 4 asked for and nothing else
+changed that bears on setup (`t14`, the two versions of the host port, `sbuf`,
+`ssize`, `hold15`) came out between 61.0 and 62.2 MHz at the slow corner, and
+the 13- and 12-thread builds at 61.6 and 62.4. That spread, about a third of a
+nanosecond, is as large as the margin itself. So `src/config.json` asks for 6
+/ 4, the RTL's default is 14 threads (`MOIRAI_NT`; 16 is still a build option
+and still passes every test and proof), and the checked-in layout is the row
+in bold. Asking for 8 / 6 buys nothing and costs three hours, most of them in
+repair after global routing; with a limit on switching time as well it does
+not finish.
+
+Hold has more room than setup needs to pay for. `hold15` raises the hold
+slack at the fast corner from +0.08 to +0.15 ns (on top of the 0.1 ns of
+clock uncertainty the check already holds back) with 1,288 more hold buffers,
+20,000 um2, and no loss at the slow corner. Raising the uncertainty instead
+counts against setup as well. `cu15` and `cu20` hold back 0.22 and 0.27 ns
+in all, against 0.25 for `hold15`: the first lost 5 MHz at the slow corner
+and the second cost 30,000 um2.
+
+**Where the time goes now: buffers in a row.** The slowest path of `t14` at
+the slow corner runs from the instruction register to a thread's program
+counter: 21 cells, 15.3 ns in cells, 0.5 ns in wire. Ten of the 21 are
+buffers, and they take 8.0 of the 15.3 ns:
+
+```
+dfrbpq_1/Q:11:1.52  inv_1:8:1.33  nor2_1:5:1.07  nand2_1:3:0.64  nor2_1:2:0.47  a22oi_1:1:0.19  and2_1:4:0.27
+nand2_1:9:0.95      buf_1:8:1.01  buf_1:10:1.18  buf_1:8:0.92    buf_1:5:0.57   buf_1:7:0.74    buf_1:7:0.88
+buf_1:8:0.76        buf_1:8:0.50  buf_1:6:0.64   nor2_1:3:0.38   buf_1:8:0.79   a22oi_1:1:0.36  o21ai_1:1:0.14
+```
+(cell : fanout : ns)
+
+The `nand2` at the start of the second line is one signal of the kernel:
+this instruction takes effect (it is not one that has to be tried again
+because the trace or the data memory was busy). In the RTL it gates almost
+every register the instruction can write, and after synthesis it has 384
+loads. The library allows an output 8. The repair step that mends fanout does
+it by hanging a buffer on the net, moving loads to it, and doing the same
+again on the buffer: nine deep here, where a tree over 384 loads would be
+three. A second signal of the same kind has 126 loads, and each thread's
+"save your state" about 55. The flow's own alternatives were tried and do not
+help: buffering in synthesis (`sbuf`) changes nothing, since that step runs
+before anything is placed, and buffering before placement (`gaintr10`) grows
+the design past what can be placed. What remains is to give those signals
+fewer loads in the RTL, which is a change to the kernel and is being tried
+on a branch of its own.
+
+The submitted layout's own slowest path is a different one, from a thread's
+state to a thread's time through the test "is anyone else ready" (22 cells,
+3 of them buffers, 15.4 ns): three cells of the smallest size, driving 5, 5
+and 8 loads, take 7.7 ns of it. Timing repair works from estimated wires and
+stops when its estimate reaches what it was asked for; here it had reached
++2.9 ns, and extraction took 2.3 of them back. Which path is left the slowest
+differs from layout to layout. That it lands a few tenths above zero when
+6 / 4 is asked for does not.
 
 ## Runs 68 to 79, 28 December: where the time goes, and asking repair for more than the check needs
 
@@ -55,7 +150,8 @@ is wrong by makes them do the work the routed layout needs:
 | (base until now) | 0 / 0 | passed | 70.9 / 43.1 / 107.6 | +0.027 | 36,848, 556,665 |
 | `m4` | 6 ns / 4 ns | **passed** | **82.9 / 52.7 / 124.6** | +0.062 | 37,672, 570,573 |
 | `g6` | 0 / 6 ns | 2 routing violations left | 83.9 / 52.3 / 129.8 | +0.020 | 37,167, 561,419 |
-| `m6`, `m8`, `m6t14` | 8 / 6, 10 / 8, and 8 / 6 with 14 threads | still running when this was written | | | |
+| `m8` | 10 ns / 8 ns | passed | 84.4 / 53.6 / 128.7 | +0.090 | 38,695, 595,504 |
+| `m6`, `m5`, `p8g4` | 8 / 6, 7 / 5, 8 / 4 | not finished in five and a half hours | | | |
 
 `m4` sized up 1,043 cells and added 690 buffers after the clock tree, 78 and 51
 more after global routing: 14,000 um2, 2.5 % more cell area, for 12 MHz at the
@@ -687,18 +783,18 @@ below, and by hand from Actions -> sweep -> Run workflow (names, `default` or
 the watchdog or runs out of time, and keeps the run's logs as an artifact named
 `sweep-<variant>`.
 
-The default set, from 27 December. Each is the checked-in 16-thread layout
+The default set, from 28 December. Each is the checked-in 14-thread layout
 with one thing changed:
 
 | variant | what it changes |
 |---|---|
 | `rc25`, `rc45` | the assumed wire capacitance at 1.25 and 1.45 times the PDK's instead of 1.35 |
 | `d56`, `d60` | placement density 56 and 60 instead of 58 |
-| `hold10` | hold repair aiming 0.1 ns above the check instead of 0.05 |
-| `t14`, `t12` | 14 and 12 threads |
+| `hold05`, `hold15` | hold repair aiming 0.05 or 0.15 ns above the check after the clock tree instead of 0.1 |
+| `t13`, `t12`, `t16` | 13, 12 and 16 threads |
 
-By hand only: `base`, `m3pad` (the layout of commit `2ffdfeb`), `t12old`, the
-controls (`nopad`, `stack`) and `fifo8`.
+By hand only: everything else in `flow/variants.json`, where each entry says
+what it was for.
 
 To read a result: the summary's first line says passed or failed. "Planned
 across a memory" should say none; any net listed there will most likely end as

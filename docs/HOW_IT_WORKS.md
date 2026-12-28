@@ -312,21 +312,21 @@ gets.
 ## 13. Gates
 
 Synthesis (Yosys, with the Tiny Tapeout flow's recipe) turns the RTL into
-cells of IHP's `sg13cmos5l` standard-cell library. Synthesised here with that
-recipe (`syn/flowlike.sh AREA0`) it is 27,296 cells and about 294,000
-transistors; the flow's own netlist has 28,602 cells before layout and 36,411
-once it has added buffers and a clock tree. The commonest:
+cells of IHP's `sg13cmos5l` standard-cell library. The flow's own netlist of
+the 14-thread build has 27,643 cells and about 288,000 transistors before
+layout, and 35,687 cells once it has added buffers and a clock tree
+(`syn/flowlike.sh AREA0` runs the same recipe here). The commonest:
 
 | cell | count | transistors each | |
 |---|---|---|---|
-| `dfrbpq_1` | 4,217 | 32 | flip-flop with reset: 46 % of the logic's transistors |
-| `a22oi_1` | 4,038 | 8 | not((a and b) or (c and d)): one leg of a multiplexer |
-| `o21ai_1` | 3,615 | 6 | not((a or b) and c) |
-| `nand2_1` | 3,125 | 4 | |
-| `a21oi_1` | 1,682 | 6 | |
-| `nor2_1` | 1,548 | 4 | |
-| `mux2_1` | 1,509 | 12 | |
-| `inv_1` | 941 | 2 | |
+| `dfrbpq_1` | 4,124 | 32 | flip-flop with reset: 46 % of the logic's transistors |
+| `o21ai_1` | 3,534 | 6 | not((a or b) and c) |
+| `a22oi_1` | 3,259 | 8 | not((a and b) or (c and d)): one leg of a multiplexer |
+| `nand2_1` | 3,243 | 4 | |
+| `nor2_1` | 2,299 | 4 | |
+| `a21oi_1` | 2,252 | 6 | |
+| `mux2_1` | 1,621 | 12 | |
+| `nand3_1` | 1,338 | 6 | |
 
 That so much of it is `a22oi` says what the logic mostly does: choose. Which
 thread, which frame, which register, which of 17 moments of the past, which
@@ -456,16 +456,18 @@ transistors and far more than five times the area.
 
 The chip is 1,724 x 711 um, eight by four Tiny Tapeout tiles. The two
 memories sit side by side on the bottom edge, pins upward, and the logic
-fills the rest: 36,411 cells after the flow has added its buffers, half of
+fills the rest: 35,687 cells after the flow has added its buffers, half of
 the area outside the memories. Signals have three metal layers, of which one
 runs horizontally, and that one layer is what limited the design until the
 memories were moved (LAYOUT.md has the story of every run).
 
-On the routed layout with extracted wires the clock can run at 72.5 MHz at
-the typical corner (1.2 V, 25 C) and 44.8 MHz at the slow one (1.08 V,
-125 C); the board's clock is 60 MHz. The slowest paths are in X, from the
-instruction register through the frame's state to the thread timers and the
-register file. At the slow corner 1,909 register inputs miss 60 MHz, so this
-is the depth of the stage as a whole and not one path to fix. Since every
+On the routed layout with extracted wires the clock can run at 100.0 MHz at
+the typical corner (1.2 V, 25 C) and 62.2 MHz at the slow one (1.08 V,
+125 C); the board's clock is 60 MHz. The slowest paths are in X: from the
+instruction register and the threads' states, through the decision whether
+the thread runs on, to the thread timers and the address of the next fetch.
+That is the depth of the stage as a whole and not one path to fix: the
+16-thread build, with two more of everything those paths fan out to, reaches
+52.7 MHz at the slow corner, which is why 14 threads are laid out. Since every
 time in a program is a number of clock cycles, a slower clock slows
 everything in proportion and breaks nothing.

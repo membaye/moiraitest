@@ -1,6 +1,6 @@
 # Plan and log: 22 December to the submission
 
-**State of the final version (27 December).** The RTL is frozen at commit `24e3524` and has not changed since. Everything in the table below that is marked done is in `main`, with every Action green on it. What was planned and not done is marked so.
+**State (28 December).** The RTL was frozen on 27 December and reopened twice the next day, each time for something a check had found: a delay that follows a line and two pins that report the end of a packet, which full-speed USB needs; and a host port that says so when a read came too early or a write could not be kept. The build that is laid out has 14 threads instead of 16, which is what it took to meet 60 MHz at the slow corner. Everything in the table below that is marked done is in `main`, with every Action green on it. What was planned and not done is marked so.
 
 | Planned for | Goal | Outcome |
 |---|---|---|
@@ -8,12 +8,16 @@
 | 27 Dec - 2 Jan | **Verilog in, protocol out.** A subset of SystemVerilog testbench code compiled to Moirai | Done 26-27 Dec, and checked three ways ([docs/COMPILER.md](docs/COMPILER.md)) |
 | 27 Dec - 5 Jan | Hardware: an FPGA run at 60 MHz against real parts | **Not done.** There is no FPGA board to run it on |
 | 27 Dec - 7 Jan | CAN with arbitration, SWD, as firmware only | Done 27 Dec (`fw/can.s`, `fw/swd.s`) |
-| 8 Jan | RTL freeze | Frozen 27 Dec |
-| 9-13 Jan | Proofs: FIFO, trace pointers, "a killed thread never drives a pin again" | **Not done.** These rest on lockstep and the planted bugs instead |
+| 8 Jan | RTL freeze | Frozen 27 Dec; reopened 28 Dec for full-speed USB and for the host port's flags, each change laid out and swept before `main` moved |
+| 9-13 Jan | Proofs: FIFO, trace pointers, "a killed thread never drives a pin again" | Done 27-28 Dec, and much more than planned: the kernel's three rules, every instruction, the pipeline, waits, families, the trace memory, the host port ([formal/README.md](formal/README.md)). The last of the three is not a proof of its own: only the instruction in stage X orders a pin, the thread in X is ready, and a killed thread is free until somebody starts it anew |
 | 9-13 Jan | Host tools: trace viewer, replay with single-stepping | Partly: `tools/tape.py` decodes a trace and `tools/replay.py` replays a session in the model; no single-stepping |
 | 14-16 Jan | Write-up and figures | Figures in `docs/img/`; the write-up is the entrant's own document |
 
 The rest of this file is the log, newest first, as it was written at the time.
+
+Done on 28 December, seventeenth round: **14 threads, and 60 MHz at every corner.** Sixteen threads do not reach 60 MHz at the slow corner whatever is asked of timing repair (52.7 MHz, 56.8 at best); fourteen do, in every one of six layouts (61.0 to 62.2 MHz). The RTL's default is 14, 16 remains a build option, and the layout that is submitted runs at 100.0 / 62.2 / 150.1 MHz with the precheck and all 30 protocol tests green on its netlist. **The host port no longer keeps quiet**: a memory word sent before it had arrived, a byte for a full FIFO, a start or a word written on top of one still waiting each raise a flag the host can read and that shows on the attention pin; a read that was flagged is simply done again. **Proofs for the rest of the chip**: the trace and data memory, the host port, the families at 14 and 16 threads (a thread at a time, since all at once is beyond the solver) and what `spin`, `cut`, `usurp`, `join` and `end` do to them. 63 proofs, tested against 129 planted faults; two of the new proofs passed with their faults in place when first written, which is how it was seen that they proved nothing, and were mended. Why the slow paths are slow was read out of the routed layout: one late signal with 384 loads, mended by the flow with nine buffers in a row ([docs/LAYOUT.md](docs/LAYOUT.md)).
+
+Done on 28 December, sixteenth round: **a full-speed USB device** (`fw/usb_fs.s`, then a keyboard, `fw/usb_kbd.s`), enumerated by a host written from the specification and read by sigrok's decoders; it needed the second version of the RTL, with a delay that follows the line and a pin that is high at the end of a packet. **Forty-seven protocols**, 44 of them read by sigrok's decoders, which others wrote for logic analysers. **Proofs** of the order rule, the history, the schedule, the late flag, every instruction against a second writing of the instruction set, the pipeline, the waits and the families of a six-thread build. A demo page with the chip's RTL in it. Timing repair asked for more slack than the check needs: 82.9 MHz typical with 16 threads.
 
 Done on 27 December, fifteenth round: the name stays **Moirai**. Block diagrams of the architecture and of the floorplan (`tools/diagrams.py`, `docs/img/`). A draft of the competition write-up. The hold target of the layout raised to 0.1 ns: 72.5 / 44.8 / 112.8 MHz, hold +0.086 ns at the fast corner, every check green (`b066b3b`).
 
@@ -45,13 +49,13 @@ Done on 22 December, second round: trace and data memory, replay, wide I/O, full
 
 ## Limits and risks of the final version
 
-1. **Speed.** 60 MHz is met at the typical corner (the conditions on the bench) with 2.8 ns in hand, and missed at the slow corner (44.8 MHz, 1,909 endpoints). Similar layouts differ by several MHz, so the margin is a sample, not a constant. Flow settings do not reach 60 MHz at the slow corner; that would take a shorter execute stage in the RTL, which was not attempted. The demo board's clock is programmable, and every time in a program is a number of cycles, so a lower rate is always available.
-2. **Routing has little room.** The submitted settings route clean and repeat, but 3 of 15 neighbouring 16-thread layouts over three sweeps did not (docs/LAYOUT.md). Any change to the RTL needs the sweep again; 14 threads is the fallback.
+1. **Speed.** 60 MHz is met at all three corners by the 14-thread build that is laid out, at the slow corner (1.08 V, 125 C) by 0.5 ns and at the typical one, the conditions on the bench, by 6.6 ns. Six similar layouts ranged from 0.2 to 0.5 ns at the slow corner, so the margin there is a sample, not a constant. The 16-thread build misses the slow corner (52.7 MHz). The demo board's clock is programmable, and every time in a program is a number of cycles, so a lower rate is always available.
+2. **Routing has room at 14 threads and little at 16.** Every layout of 12, 13 and 14 threads that got as far as routing routed clean. Of the 16-thread build's neighbours, 3 of 15 over three sweeps did not (docs/LAYOUT.md). Any change to the RTL needs the sweep again.
 3. **The compiler is young.** The random tests cover tasks in forks, background branches, `$time` and bus pins, and run on the RTL as well; a quarter of the random programs are refused for want of registers. The seven programs in `sv/` run on the RTL. In the random tests no device answers the program; the I2C and 1-Wire examples are tested against devices that do.
 4. **The time budget is easy to break.** About a dozen instructions fit in one instant across all threads. The checker reports an overrun for a given run, and the chip raises its late flag; nothing proves a program free of one.
 5. **Nothing has run on hardware, and nothing will before the deadline.** There is no FPGA board. The evidence is simulation, the gate-level netlist and static timing.
-6. **The host reads memory last.** While the trace writes a word in every cycle, a host read is sent the previous word again and is not told (docs/TRACE.md). Found by lockstep on 27 December; left as a documented limit, since the cure is a status bit in frozen RTL.
-7. **Proofs cover the kernel's three rules, not the whole chip.** The order rule, the history and the schedule are proved for every program (formal/, 28 December). That each instruction does what the instruction set says, and that the pipeline's squash and retry keep visits in the model's order, still rest on lockstep, the planted bugs and mutation.
+6. **The host reads memory last.** While the trace writes a word in every cycle, a host read can be sent a word that has not arrived. Since 28 December the port raises a flag when that happens and the host reads again (docs/TRACE.md); before, it was not told.
+7. **The proofs are block by block.** The kernel, the trace and data memory, the host port and the FIFOs are each proved with everything around them left free (formal/README.md). The wiring between them, the synchronisers and the SRAM macro rest on simulation; that picks and pipeline together give the model's schedule from end to end rests on the lockstep test.
 
 ## Test gaps
 
