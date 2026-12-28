@@ -50,7 +50,8 @@ class Golden:
             # and were low a cycle earlier too
             if s.t_reset is None: s.t_reset = T
             if T > s.t_reset: both = cur | s.pv[0]; cur |= (not both & 3) << 24 | (not both & 12) << 26
-            s.cur = cur; s.pv = [cur] + s.pv[:17]
+            # (the chip's history starts empty: at the instant of reset every pin reads 0 there, the wires too)
+            s.cur = cur; s.pv = [cur if T > s.t_reset else 0] + s.pv[:17]
             for h in s.th:
                 if h.st == PIN:
                     a, b = prev >> h.wp & 1, cur >> h.wp & 1
