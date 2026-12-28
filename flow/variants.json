@@ -51,5 +51,10 @@
   "d1": {"note": "synthesis recipe DELAY 1", "config": {"SYNTH_STRATEGY": "DELAY 1"}},
   "d3": {"note": "synthesis recipe DELAY 3", "config": {"SYNTH_STRATEGY": "DELAY 3"}},
   "d4t16": {"note": "DELAY 4 with 16 threads", "config": {"SYNTH_STRATEGY": "DELAY 4", "VERILOG_DEFINES": ["MOIRAI_NT=16"]}},
-  "d4h15": {"note": "DELAY 4 with the wider hold margins of hold15", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}}
+  "d4h15": {"note": "DELAY 4 with the wider hold margins of hold15", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}},
+  "d4d56": {"note": "DELAY 4 at placement density 56 (d4 met its timing targets in 26 minutes and then failed on one hold buffer that had no legal place)", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_TARGET_DENSITY_PCT": 56}},
+  "d4d60": {"note": "DELAY 4 at placement density 60", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_TARGET_DENSITY_PCT": 60}},
+  "d4m53": {"note": "DELAY 4, 5 ns and 3 ns asked of timing repair", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_SETUP_SLACK_MARGIN": 5.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 3.0}},
+  "d4m42": {"note": "DELAY 4, 4 ns and 2 ns asked of timing repair", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_SETUP_SLACK_MARGIN": 4.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 2.0}},
+  "d4hp": {"note": "DELAY 4, hold repair to 0.15 ns after the clock tree (and 0.05 after routing, as it is), so that less of it is left for when the routing exists", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15}}
 }
