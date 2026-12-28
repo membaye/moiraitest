@@ -33,6 +33,12 @@ jobs:
           if [ -f watchdog.txt ]; then (echo "> $(cat watchdog.txt)"; echo) | tee -a "$GITHUB_STEP_SUMMARY"; fi
           python3 flow/report.py runs/wokwi --label gds --out flow_report | tee -a "$GITHUB_STEP_SUMMARY" || true
 
+      # Which registers the slowest routed paths run between, and what they are made of (tools/paths.py).
+      - name: Timing paths
+        if: always()
+        continue-on-error: true
+        run: python3 tools/paths.py runs/wokwi || true
+
       - name: Keep the layout reports
         if: always()
         continue-on-error: true
