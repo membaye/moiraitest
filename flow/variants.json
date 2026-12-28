@@ -38,5 +38,10 @@
   "t16tr07": {"note": "16 threads (6 ns and 4 ns) with the 0.75 ns limit", "config": {"VERILOG_DEFINES": ["MOIRAI_NT=16"], "PL_RESIZER_SETUP_SLACK_MARGIN": 6.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 4.0, "MAX_TRANSITION_CONSTRAINT": 0.75}},
   "t16tr10p8": {"note": "16 threads, 8 ns and 4 ns, with the 1.0 ns limit", "config": {"VERILOG_DEFINES": ["MOIRAI_NT=16"], "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 4.0, "MAX_TRANSITION_CONSTRAINT": 1.0}},
   "tns20": {"note": "after global routing, timing repair works on the worst fifth of the endpoints short of its margin instead of all of them (that step took 3 h 52 min of m6t14's 5 hours)", "config": {"GRT_RESIZER_SETUP_REPAIR_TNS_PCT": 20, "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0}},
-  "t13": {"note": "13 threads with the base's settings", "config": {"VERILOG_DEFINES": ["MOIRAI_NT=13"]}}
+  "t13": {"note": "13 threads with the base's settings", "config": {"VERILOG_DEFINES": ["MOIRAI_NT=13"]}},
+  "gain": {"note": "design repair starts with a round of sizing and buffering by gain, before it mends fanout (the slowest path of t14 runs through nine buffers in a row, each with seven or eight loads: a chain where a tree was wanted)", "config": {"DESIGN_REPAIR_PRE_PLACEMENT": true}},
+  "sbuf": {"note": "synthesis buffers nets of more than eight loads itself, as trees", "config": {"SYNTH_ABC_BUFFERING": true}},
+  "ssize": {"note": "synthesis sizes cells (no buffering)", "config": {"SYNTH_SIZING": true}},
+  "gaintr10": {"note": "gain, and no output slower than 1.0 ns", "config": {"DESIGN_REPAIR_PRE_PLACEMENT": true, "MAX_TRANSITION_CONSTRAINT": 1.0}},
+  "sbufgain": {"note": "sbuf and gain", "config": {"SYNTH_ABC_BUFFERING": true, "DESIGN_REPAIR_PRE_PLACEMENT": true}}
 }
