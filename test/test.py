@@ -262,6 +262,38 @@ async def spi_all_modes(dut):
     assert (await c.flags()) & 0xE0 == 0
 
 @cocotb.test()
+async def spi_at_10_mhz(dut):
+    """fw/spi_fast.s: six cycles to the bit.  The controller reads each answer two bits after it asked, since the way
+    out to the pin and back into the history (LAT + 4 cycles) is longer than a bit."""
+    c = Chip(dut); await c.start(lat=11); c.tape = []; R = random.Random(10)
+    L = await c.load('spi_fast')
+    for k, n in enumerate((12, 1, 5, 12)):
+        reply = [R.randrange(256) for _ in range(n)]; tx = [R.randrange(256) for _ in range(n)]
+        got = []; st = dict(p=(0, 0), n=0, sh=0, edges=[], sel=False)
+        bits = [b >> i & 1 for b in reply for i in range(7, -1, -1)]
+        def dev():
+            sck, cs, mosi = c.chip & 1, c.chip >> 3 & 1, c.chip >> 1 & 1; p, pcs = st['p']; st['p'] = (sck, cs)
+            if cs: st['sel'] = False; c.drive(2, None); return
+            if pcs: st['sel'] = True; c.drive(2, bits[0])                  # selected by CS falling, not by a pin nobody drives yet
+            if sck != p and st['sel']:
+                st['edges'].append(len(c.tape))
+                if sck:                                                     # rising: the device samples
+                    st['sh'] = st['sh'] << 1 & 255 | mosi; st['n'] += 1
+                    if st['n'] % 8 == 0: got.append(st['sh'])
+                elif st['n'] < 8 * n: c.drive(2, bits[st['n']])              # falling: its next bit
+        c.hooks = [dev]
+        await c.send(0, [n] + tx)
+        if k == 0: await c.go(L['spif'])                  # the first burst is in the FIFO before the program starts
+        r = await c.recv(0, n); await c.clk(80)
+        assert got == tx and r == reply, (n, got, tx, r, reply); c.hooks = []
+        e = st['edges']; gaps = [b - a for a, b in zip(e, e[1:])]
+        assert len(e) == 16 * n and all(g == 3 for i, g in enumerate(gaps) if i % 16 != 15), gaps[:40]      # 10 MHz inside every byte
+        if k == 0: assert all(g == 3 for g in gaps), gaps                                                  # and, with the bytes at hand, between them
+        so, si = c.decode([0, 1, 2, 3], 'spi:clk=0:mosi=1:miso=2:cs=3:cpol=0:cpha=0', 'spi=mosi-data'), c.decode([0, 1, 2, 3], 'spi:clk=0:mosi=1:miso=2:cs=3:cpol=0:cpha=0', 'spi=miso-data'); c.tape = []
+        assert so is None or (so == [f'{x:02X}' for x in tx] and si == [f'{x:02X}' for x in reply]), (n, so, si)
+    assert (await c.flags()) & 0xE0 == 0
+
+@cocotb.test()
 async def spi_target(dut):
     c = Chip(dut); await c.start(lat=9); L = await c.load('spi_target'); H = 16
     c.drive(3, 1); c.drive(0, 0); await c.go(L['target']); await c.clk(60)

@@ -1,6 +1,6 @@
 # Protocols
 
-Forty-seven so far, as programs: the chip has no logic for any of them. Twenty-five programs are assembly (`fw/`), twenty-nine are SystemVerilog compiled by `tools/mosv.py` (`sv/`); some protocols have both, and a few entries below are a device spoken to through a program that was already there (MIDI through the UART, a WS2801 string and a MAX7219 through SPI). Forty-four of the forty-seven are read by decoders nobody here wrote.
+Forty-seven so far, as programs: the chip has no logic for any of them. Twenty-six programs are assembly (`fw/`), twenty-nine are SystemVerilog compiled by `tools/mosv.py` (`sv/`); some protocols have both, and a few entries below are a device spoken to through a program that was already there (MIDI through the UART, a WS2801 string and a MAX7219 through SPI). Forty-four of the forty-seven are read by decoders nobody here wrote.
 
 ## Judged by decoders written by others
 
@@ -78,6 +78,7 @@ These have had models written here from the start: a device or a monitor that pl
 | Protocol | Program | Words | Test | sigrok decoders |
 |---|---|---|---|---|
 | SPI controller, all four modes | `fw/spi.s` | 16 | `spi_all_modes` | `spi`, told each mode: both directions byte for byte |
+| SPI controller at 10 MHz: each answer is read two bit times after it was asked for, since the way out to the pin and back is longer than a bit | `fw/spi_fast.s` | 36 | `spi_at_10_mhz` | `spi`: both directions byte for byte |
 | I2C controller with clock stretching and a timeout | `fw/i2c.s` (67), `sv/i2c.sv` | 67 | `i2c_controller`, `i2c_from_systemverilog` | `i2c`: addresses, data, the refused address |
 | A 24C02 EEPROM, emulated | `fw/eeprom.s` | 51 | `eeprom_emulator` | `i2c`, `eeprom24xx`: "Page write (addr=40, 4 bytes): DE AD BE EF", two sequential reads |
 | 1-Wire controller | `sv/onewire.sv` | | `onewire_from_systemverilog` | `onewire_link`, `onewire_network`: reset and presence, Read ROM, the ROM, Match ROM |
