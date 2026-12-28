@@ -713,10 +713,21 @@ async def usb_full_speed_device(dut):
         assert d['device'] == usb.DEVICE and d['config'] == usb.CONFIG, d
         assert d['strings'] == {1: 'Moirai', 2: 'Protocol emulator'}, d
         assert tried == (14 if hostile else 0), tried
+        # and what somebody else's decoder makes of the two wires: sigrok's USB stack, for logic analysers
+        import sigrok
+        got = sigrok.usb_requests([x[0] for x in h.line], [x[1] for x in h.line]); hx = sigrok.hexs
+        s = usb.DESCRIPTORS; cfg = usb.CONFIG
+        want = [f'SETUP in: [ 80 06 00 01 00 00 40 00 ][ {hx(usb.DEVICE)} ] : ACK', f'SETUP out: [ 00 05 {addr:02X} 00 00 00 00 00 ][ ] : ACK',
+                f'SETUP in: [ 80 06 00 01 00 00 12 00 ][ {hx(usb.DEVICE)} ] : ACK', f'SETUP in: [ 80 06 00 02 00 00 09 00 ][ {hx(cfg[:9])} ] : ACK',
+                f'SETUP in: [ 80 06 00 02 00 00 12 00 ][ {hx(cfg)} ] : ACK', f'SETUP in: [ 80 06 00 03 00 00 FF 00 ][ {hx(s[0x300])} ] : ACK',
+                f'SETUP in: [ 80 06 01 03 09 04 FF 00 ][ {hx(s[0x301])} ] : ACK', f'SETUP in: [ 80 06 02 03 09 04 FF 00 ][ {hx(s[0x302])} ] : ACK',
+                'SETUP out: [ 00 09 01 00 00 00 00 00 ][ ] : ACK']
+        if got is None: dut._log.info('sigrok-cli is not installed: the wires were not shown to its USB decoders')
+        else: assert got[:9] == want, [x for x in zip(got, want) if x[0] != x[1]][:2] or got[:9]
         fl = await c.flags(); lag = await c.lag()
         assert fl & 0xEF == 1, f'flags {fl:02x}'                    # configured (sig 1), and never late
         assert lag <= 24, lag
-        dut._log.info(f'USB full speed: host bit {period} cycles, {len(h.turns)} answers, turn-around {min(h.turns):.2f} to {max(h.turns):.2f} bit times, {h.naks} NAK, largest lag {lag}' + (f', {tried} kinds of misbehaviour survived' if hostile else ''))
+        dut._log.info(f'USB full speed: host bit {period} cycles, {len(h.turns)} answers, turn-around {min(h.turns):.2f} to {max(h.turns):.2f} bit times, {h.naks} NAK, largest lag {lag}' + (f', {tried} kinds of misbehaviour survived' if hostile else '') + ('' if got is None else f'; sigrok decoded {len(got)} control transfers'))
         if getattr(c, 'margin', None):
             dut._log.info('  ' + '; '.join(f'{k}: {v[0]} (thread {v[1]}, word {v[2]:#x})' for k, v in c.margin.items()))
             if os.environ.get('MARGIN') == '2':

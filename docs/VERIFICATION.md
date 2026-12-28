@@ -128,6 +128,10 @@ The protocol tests run unchanged on the synthesized netlist with IHP's cell mode
 
 Weak points: a quarter of the random programs are refused (they are written without regard for the eight registers), the comparison is against one simulator, and only the I2C and 1-Wire examples have a device that answers. CI runs `svtest` and 600 random programs, three ways, on every push (`.github/workflows/sv.yaml`).
 
+## Decoders written by others
+
+Every model the tests compare the chip with was written here, from the same reading of a protocol's rules as the program under test. A misreading would sit in both. sigrok's protocol decoders (libsigrokdecode, made for logic analysers) are independent of all of it. `tools/sigrok.py` hands them the levels of the pins, one sample per clock cycle, and the test compares what they report with what was sent. So far (28 December) this is done for the full-speed USB device: sigrok's `usb_signalling`, `usb_packet` and `usb_request` report the nine control transfers of an enumeration with every descriptor byte. sigrok has decoders for most of the other protocols here too; those are not wired in yet. In CI the `test` workflow installs sigrok-cli and requires it; elsewhere a test says that it is missing and goes on.
+
 ## What is not verified
 
 - Gate-level tests run at zero delay: timing is checked by static analysis only, and at the slow corner the layout does not make 60 MHz (docs/LAYOUT.md).
