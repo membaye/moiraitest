@@ -56,5 +56,11 @@
   "d4d60": {"note": "DELAY 4 at placement density 60", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_TARGET_DENSITY_PCT": 60}},
   "d4m53": {"note": "DELAY 4, 5 ns and 3 ns asked of timing repair", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_SETUP_SLACK_MARGIN": 5.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 3.0}},
   "d4m42": {"note": "DELAY 4, 4 ns and 2 ns asked of timing repair", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_SETUP_SLACK_MARGIN": 4.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 2.0}},
-  "d4hp": {"note": "DELAY 4, hold repair to 0.15 ns after the clock tree (and 0.05 after routing, as it is), so that less of it is left for when the routing exists", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15}}
+  "d4hp": {"note": "DELAY 4, hold repair to 0.15 ns after the clock tree (and 0.05 after routing, as it is), so that less of it is left for when the routing exists", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15}},
+  "d4n": {"note": "DELAY 4's restructuring with buffering and sizing left to the flow (src/synth_d4n.abc): the recipe's own 10,000 buffers made global placement fail in four runs of five", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc"}},
+  "d4a": {"note": "DELAY 4's restructuring and a last area-oriented mapping (src/synth_d4a.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4a.abc"}},
+  "d2n": {"note": "two rounds of DELAY 4's restructuring (src/synth_d2.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d2.abc"}},
+  "d4nh15": {"note": "d4n with the wider hold margins of hold15", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}},
+  "d4nm6": {"note": "d4n with 8 ns and 6 ns asked of timing repair", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0}},
+  "d4nt16": {"note": "d4n with 16 threads", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "VERILOG_DEFINES": ["MOIRAI_NT=16"]}}
 }
