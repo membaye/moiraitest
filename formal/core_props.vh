@@ -17,6 +17,14 @@
     assume (f_lat >= 5'd1 && f_lat <= 5'd16);
   end
 
+  // What the proofs of the trace memory and of the host port assume of the core: a record or a store is
+  // offered only when there is room for it, and a thread start is acknowledged only when one was asked for.
+  always @* begin
+    if (rec_v)     assert (rec_free);
+    if (dm_put)    assert (dm_put_free);
+    if (spawn_ack) assert (spawn_req);
+  end
+
 `ifdef F_ORDER
   // ------------------------------------------------------------ 1. the order rule
   // Whenever no ready thread has waited 32 cycles or more, the pick is the ready thread with the earliest

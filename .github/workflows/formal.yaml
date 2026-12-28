@@ -18,7 +18,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Proofs
         run: |
-          sh formal/run.sh > proofs.md; s=$?
+          sh formal/run.sh rest > proofs.md; s=$?
           cat proofs.md | tee -a "$GITHUB_STEP_SUMMARY"
           exit $s
       - name: Planted faults

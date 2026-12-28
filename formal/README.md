@@ -9,18 +9,20 @@ Yices solver, so each holds for runs of any length, not up to a bound. CI runs t
 (`.github/workflows/formal.yaml`). To run them yourself, with the OSS CAD Suite on the path:
 
     sh formal/run.sh             # every proof, one line each
-    python3 formal/planted.py    # break the chip 76 ways; every proof must stop passing
+    python3 formal/planted.py    # break the chip 115 ways; every proof must stop passing
 
 ## What is proved
 
 The core (`src/moirai_core.v`) is proved on its own. Its program memory, its pins, the host FIFOs, the
 trace and the data memory are free inputs: the solver may make them do anything in any cycle. So "for
 every program" also means for a program that changes under the chip's feet, and for memories that
-answer whenever they like.
+answer whenever they like. The trace and data memory (`src/moirai_tape.v`), the host port
+(`src/moirai_host.v`) and the FIFOs are proved the same way, each on its own with free surroundings;
+the few things one of them assumes of another are asserted in the other's proof.
 
 | Proof | Statement |
 |---|---|
-| `core order16`, `order12`, `order9` | **The order rule.** Whenever no ready thread has waited 32 cycles or more, the thread picked is the ready thread with the earliest logical time, and among several with the same time the one with the lowest id. A thread is never picked while it is still in the pipeline. A thread that steps in time and keeps the processor without going back to the pick does so only where the pick would have chosen it: its new time is strictly before the present cycle and nobody is ready. Proved for the 16-, 12- and 9-thread builds; the tree that finds the oldest thread is laid out differently in each. |
+| `core order16`, `order14`, `order12`, `order9` | **The order rule.** Whenever no ready thread has waited 32 cycles or more, the thread picked is the ready thread with the earliest logical time, and among several with the same time the one with the lowest id. A thread is never picked while it is still in the pipeline. A thread that steps in time and keeps the processor without going back to the pick does so only where the pick would have chosen it: its new time is strictly before the present cycle and nobody is ready. Proved for the 16-, 14-, 12- and 9-thread builds; the tree that finds the oldest thread is laid out differently in each. |
 | `core past` | **The past is addressable.** Take any logical time t. What the pins were at t can be found at `hist[now - t]` for the next 16 cycles, and an instruction that runs with logical time t up to 15 cycles late reads exactly those levels. |
 | `core future` | **The future is writable, in any order.** Take any cycle c and any pin. Among everything issued for that pin and cycle, by any threads in any order, the schedule holds the strongest order (low beats high beats release) from the moment it is issued until the cycle comes, and at cycle c the pin does what that order says: level, drive enable, open drain. Nothing issued is lost and nothing lands in a cycle it was not meant for. |
 | `core late` | **The late flag is never silent.** The flag is raised in the cycle after an instruction that could not keep the contract (a pin write at or beyond the latency, a pin read or wait beyond the history, a `sync` delay whose bit time reaches beyond it, anything at all 31 cycles behind) and in no other cycle. |
@@ -28,8 +30,10 @@ answer whenever they like.
 | `core isa_pin` ... `isa_misc`, `isa_rest` | **Every instruction does what the manual says.** `isa_props.vh` holds the instruction set written out a second time, as one procedure that follows the reference model (`tools/golden.py`) statement for statement. For every instruction word and every state, the chip agrees with it on: the value of any register afterwards; the thread's flag, loop counter, frame and next pc; any frame's CRC, polynomial, run monitor, line level, pin remap and memory pointer; what is ordered for any pin (level or release; nothing for the others); what is popped from the host FIFOs, recorded for the trace and stored in the data memory; the length of a plain delay; and that an instruction which finds a port busy, or a pop that waits, changes nothing. One proof per opcode (sixteen), which only hands the solver smaller questions, and `isa_rest` for the cycles in which no instruction takes effect. |
 | `core wait` | **Where a wait resumes.** A wait for a level resumes at the first moment at or after the thread's time at which the pin has that level, a wait for an edge at the first moment after it at which the pin changes that way. An instruction runs some cycles after its own time, so the answer may already be in the history: the thread resumes at once exactly when the event lies between its time and now, and then at the earliest such moment; otherwise it is parked with this wait's pin and kind, and a parked thread resumes in the first cycle whose newest sample shows the event, with that cycle as its time. The watching starts where the look back ended. |
 | `core pipe` | **The pipeline cannot be seen.** (1) Every instruction executed is the word the program memory holds at its thread's pc. (2) Take any thread: every one of its instructions is at the pc, and sees the flag, the loop counter and the frame, that its previous instruction handed on (or that its start gave it), whatever happened in between: other threads, a guess at the next word that was wrong, a word fetched again, a run without going back to the queue. |
-| `core family6` | **Families.** The ancestry that `spin`, `cut`, `usurp` and `end` keep is a forest with nobody dead in it: no thread is its own ancestor, every ancestor is still there, an ancestor's ancestor is an ancestor, any two ancestors of a thread are one above the other, and the parent is the nearest. Whoever is in the pipeline is alive. **Proved for a build with six threads**; see below. |
+| `core family6`, `fam14_0` to `fam14_13`, `fam16_0` to `fam16_15` | **Families.** The ancestry that `spin`, `cut`, `usurp` and `end` keep is a forest with nobody dead in it: no thread is its own ancestor, every ancestor is still there, an ancestor's ancestor is an ancestor, any two ancestors of a thread are one above the other, and the parent is the nearest. Whoever is in the pipeline is alive. Proved for the 14-thread build that is laid out and for the 16-thread build, a thread at a time (see below), and for a six-thread build in one piece. |
 | `fifo prove` | **The host FIFOs.** Take any position in the stream. The byte pushed there is the byte that comes out there; the level is the number pushed minus the number popped, never above the depth; `full` and `not empty` say what the level says. |
+| `tape prove` | **The trace and data memory.** Take any word of the SRAM. (1) It holds what its writers left there, each write applied in the cycle it was made: a record, a word from the host, a half from a thread. A thread's store that is still waiting for the memory port is already in the word a thread loads, and the word the host port is handed is the word in the SRAM whenever the port is told it has it. Nothing is lost and nothing is made up. (2) There is one access in a cycle, with the address, the data and the mask of whoever has the turn, and a frozen ring is not written. (3) A thread's record waits unchanged until it is written; a record that finds the ring full raises `full`; an edge that takes the place of one still waiting raises `edge lost`; nothing waits in a frozen ring, so nothing old turns up when it is armed again. (4) Every record is written after a word that holds the upper 28 bits of its time, with only records of that epoch in between and at most 32 of them. (5) Once the host has named the ring's first word and emptied the ring, no record is written below that word. |
+| `host prove` | **The host port.** The protocol in the header of `src/moirai_host.v`, stated against an SPI receiver written for the proof, which knows bytes and nothing else. Every data byte of a write has its effect in the next cycle and at no other time: the five control pulses, a byte pushed once to the FIFO named, a pointer, a setting. A thread start, a program word and a data word are offered with exactly the bytes sent, at the address sent, and nothing about them changes while they wait to be taken. Every bit sent to the host is that bit of the byte the protocol names; a memory word is taken whole, and the next one is asked for exactly once for every word read. `word not ready` is raised exactly when a word is read that had not arrived, `write lost` exactly when the host sends on top of something not yet taken or into a full FIFO, and each is lowered only by what the protocol says lowers it. |
 
 The first three are the three legs the architecture stands on. Together with the fourth they say:
 as long as the flag stays down, which thread the single processor happened to serve first cannot be seen
@@ -49,16 +53,41 @@ the proofs holds for want of activity.
 
 - In `pipe`: the program memory returns the same word whenever the same address is read (the program is not
   rewritten while it runs).
-- In `pipe` and `wait`: no thread is its own ancestor. That is one of the statements of `family6`, proved
-  there for six threads and taken on trust for sixteen.
-- In `family6`: the thread picked is a ready one, which is what `order` proves.
+- In `pipe` and `wait`: no thread is its own ancestor. That is one of the statements of the family proofs.
+- In the family proofs: the thread picked is a ready one, which is what `order` proves.
+- In `tape`: the SRAM returns what was written to it (it is modelled for one word, any word); a record or a
+  store is offered only when there is room, which the core's proofs assert; and for statement (5), the host
+  leaves the ring's first word alone once it has emptied the ring, and sets the read pointer inside it.
+- In `host`: an acknowledge answers a request (asserted in the core's and the memory's proofs; for a program
+  word it is one gate in `src/project.v`).
 
 Nothing else. In particular nothing is assumed about the program.
 
+## The family proofs, a thread at a time
+
+The five statements about the ancestry need each other (`usurp` uses all of them), and all of them for all
+threads at once is too much for the solver beyond six threads: six take under a minute; seven did not
+finish in four minutes and sixteen not in nine, with Yices, z3 or ABC's PDR. The tasks `fam14_k` and
+`fam16_k` each ask less. Task k proves the statements about thread k, and takes as given that all the
+statements about all the threads held in the cycle before.
+
+A task for every thread then proves all the statements in every cycle. Suppose one of them failed in some
+run, and take the first cycle in which any does. Up to that cycle all of them held, so in the task of the
+thread that statement is about, everything the task assumes is true of this run, and the task would have
+reported the failure. Every task passes, so there is no first failure.
+
+A task takes about eight minutes for 14 threads; `formal/run.sh` runs them side by side.
+
+The first version of these tasks passed for the wrong reason. A property written inside a clocked block is
+looked at one step after the state it speaks of, and that was the very state the assumption covered, so
+each task assumed what it was meant to prove. The planted faults showed it: three of four went unnoticed.
+The statements are now checked on the state as it is, in the same step, and every planted fault makes its
+task fail.
+
 ## How the proofs were tested
 
-A proof can pass because the property is weaker than it reads. `formal/planted.py` plants seventy-six
-faults in the RTL, one at a time, and runs the proof that should object. All are caught.
+A proof can pass because the property is weaker than it reads. `formal/planted.py` plants 115 faults in
+the RTL, one at a time, and runs the proof that should object. All are caught.
 
 - Twenty-five in the kernel: the last writer wins in the schedule, a tie in the pick goes to the higher id,
   one history sample is skipped, the late flag forgets the 31-cycle rule, and so on. Two were not caught at
@@ -77,7 +106,17 @@ faults in the RTL, one at a time, and runs the proof that should object. All are
   now a statement of `order`.
 - Ten in the pipeline and the families: a thread runs on with a word from the wrong address, a thread
   entering X gets the flag of the thread before it, a pop that waits moves on, a thread that ends stays in
-  its descendants' ancestry, a new thread does not inherit its grandparents.
+  its descendants' ancestry, a new thread does not inherit its grandparents. The four in the families are
+  planted a second time for the proof by threads (14 threads, the task of thread 3), and one more in the
+  order of the 14-thread build.
+- Eighteen in the trace and data memory: a record lands on the word a thread has loaded and the thread
+  keeps its copy, the host keeps its copy of a word a thread stores to, a store patches the other half, a
+  host write does not wait for a store, a read goes on after the host has moved its address, a record that
+  finds the ring full is dropped without the flag, an epoch word is left out, the ring wraps to word 0.
+- Sixteen in the host port: the next memory word is asked for a byte early (which also takes a word after
+  the last one read: the first version of this logic did exactly that, and a test on the whole chip found
+  it), a word that had not arrived is sent without the flag, a byte for a full FIFO is dropped in silence,
+  a program word is offered after three bytes, bytes are shifted out the wrong way.
 
 "Caught" means the proof no longer goes through. For most faults the solver shows a state in which the
 property breaks one cycle later; whether that state can be reached from reset is not part of its answer.
@@ -85,14 +124,12 @@ The lockstep test's own planted bugs (`tools/planted.py`) are the check that run
 
 ## What is not proved
 
-- **Families for sixteen threads.** The five statements about the ancestry need each other (usurp uses all
-  of them), and together they are too much for the solver beyond a few threads: six threads take under a
-  minute; seven did not finish in four minutes, nine not in nine (with Yices; z3 did no better), sixteen not
-  in nine, and taking the cases one at a time did not help. The RTL is the same text for any number of threads, so the six-thread proof says the
-  rules are right; it does not prove the sixteen-thread netlist. What `cut`, `usurp` and `join` then do
-  with the ancestry (who is freed, who wakes) is not stated as a property at all; the lockstep test covers it.
-- **The surroundings of the core.** The trace and data memory, the host port and the pads are free inputs
-  to these proofs; their own logic is covered by simulation only, except the FIFOs.
+- **What the family instructions do with the ancestry.** That the ancestry is always a forest is proved.
+  Who is freed by `cut` and `usurp` and who is woken by an `end` is not stated as a property; the lockstep
+  test and its planted bugs cover it.
+- **The pads and the glue.** The two synchronising flip-flops on every input, the reset synchroniser and
+  the wiring between the proved blocks (`src/project.v`, `src/moirai_sys.v`) are covered by simulation only.
+  So is the SRAM itself, which is a macro.
 - That whole visits of threads happen in the model's order from end to end. `order` proves each pick and
   `pipe` that the pipeline hands every thread its own state; that the two add up to the model's schedule is
   the lockstep test's job.

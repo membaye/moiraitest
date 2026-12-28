@@ -1,0 +1,28 @@
+name: formal16
+
+# The family proofs of the 16-thread build: sixteen tasks, a thread each, and the longest proofs there are.
+# They concern the kernel only, so they run when the kernel or the proofs change, or by hand.
+# (The 14-thread build that is laid out has its family proofs in the formal workflow, on every push.)
+
+on:
+  push:
+    paths:
+      - 'src/moirai_core.v'
+      - 'formal/**'
+      - '.github/workflows/formal16.yaml'
+  workflow_dispatch:
+
+jobs:
+  family16:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: YosysHQ/setup-oss-cad-suite@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Proofs
+        run: |
+          sh formal/run.sh fam16 > proofs.md; s=$?
+          cat proofs.md | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $s

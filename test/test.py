@@ -27,6 +27,34 @@ async def host_port(dut):
     await c.send(2, [1, 2, 3]); assert (await c.rd(0x1e)) == [depth - 3]
 
 @cocotb.test()
+async def host_port_says_what_it_dropped(dut):
+    """The host port cannot make its sender wait.  A byte for a full FIFO, a thread start on top of one that is
+    still waiting for a free thread, a word on top of one the memory has not taken yet: each raises 'write lost'."""
+    c = Chip(dut); await c.start(); c.lossy = True
+    lost = lambda st: st >> 5 & 1
+    async def state(): return (await c.trace_state())[2]
+    depth = (await c.rd(0x1f))[0]
+    await c.send(3, list(range(depth))); assert (await c.rd(0x1f)) == [0] and not lost(await state())
+    await c.send(3, [0xEE]); assert lost(await state()), 'a byte for a full FIFO'
+    await c.wr(0, [2]); assert not lost(await state()), 'clear flags'
+    # every thread busy: one start waits, a second one on top of it is lost
+    L = await c.load_text('w: nop @neg 12\n jmp w\nx: nop #1\n jmp x #1')
+    n = 0
+    while True:
+        await c.go(L['w']); await c.clk(8); k = bin((await c.rd(2))[0] | (await c.rd(3))[0] << 8).count('1')
+        if k == n: break
+        n = k
+    assert n in range(9, 17) and not lost(await state()), f'{n} threads, and one start waiting'
+    await c.go(L['w']); assert lost(await state()), 'a start on top of a start'
+    await c.kill(); await c.clk(8); assert await c.rd(2) == [0] and await c.rd(3) == [0], 'kill drops the waiting start too'
+    assert not lost(await state())
+    # a thread that fetches in every cycle leaves no cycle for a program word
+    await c.go(L['x']); await c.clk(20)
+    await c.wr(8, [0, 100] + [1, 2, 3, 4]); assert not lost(await state()), 'one word waits'
+    await c.wr(8, [0, 101] + [5, 6, 7, 8]); assert lost(await state()), 'the next one cannot'
+    await c.kill(); assert not lost(await state()) and await c.flags() == 0
+
+@cocotb.test()
 async def uart_full_duplex(dut):
     c = Chip(dut); await c.start(); L = await c.load('uart', BIT=26)       # 2.3 Mbaud
     await c.go(L['uart']); await c.clk(100)
@@ -571,6 +599,29 @@ async def record_on_chip_replay_in_model(dut):
     chip = [h for w in await c.mem_read(0, 64) for h in (w & 0xffff, w >> 16)]
     assert g.mem[:128] == chip and chip[7] == 0x99, 'same memory in the model as in the chip'
     assert len(s.drive) >= 8
+
+@cocotb.test()
+async def host_read_while_the_trace_is_busy(dut):
+    """The memory port serves the trace and the threads before the host, and the host port cannot make its reader
+    wait.  While a pin changes in every cycle the trace writes in every cycle and no word reaches the host: the
+    port must say so, and the same read must come out right as soon as there is room."""
+    c = Chip(dut); await c.start()
+    want = [0x12345678 ^ (i * 0x01020408) for i in range(8)]
+    await c.mem_write(0, want)
+    assert await c.mem_read(0, 8) == want and c.reread == 0
+    await c.trace_setup(pins=0x0100, wrap=True, split=256)        # a ring in the upper half that records pin 8
+    busy = lambda: c.set_ui(0, c.cyc & 1)
+    c.hooks.append(busy); await c.clk(20)                         # from now on pin 8 changes in every cycle
+    await c.wr(0x0A, [0, 0]); b = await c.rd(9, 32)
+    assert [int.from_bytes(bytes(b[i:i + 4]), 'big') for i in range(0, 32, 4)] != want, 'what it sent meanwhile is not the memory'
+    wp0, _, st = await c.trace_state(); assert st & 0x10, 'no word can have arrived, and the port says so'
+    async def quiet(): await c.clk(4000); c.hooks.remove(busy)
+    t = cocotb.start_soon(quiet())
+    assert await c.mem_read(0, 8) == want, 'read again until the flag stays down: the words are right'
+    assert c.reread >= 1; await t
+    wp1, _, st = await c.trace_state(); assert not st & 0x10 and wp1 != wp0
+    assert await c.mem_read(0, 8) == want and (await c.trace_state())[2] & 0x10 == 0
+    dut._log.info(f'{c.reread} reads were flagged and done again')
 
 @cocotb.test()
 async def quad_spi_flash(dut):

@@ -56,6 +56,7 @@ module moirai_sys (
     output wire        h_wr_ack,
     input  wire        h_next,
     output wire [31:0] h_q,
+    output wire        h_qv,
     output wire [8:0]  wp,
     output wire [8:0]  rp,
     output wire        frozen,
@@ -109,7 +110,7 @@ module moirai_sys (
       .cfg_split(cfg_split), .cfg_post(cfg_post),
       .h_reset(h_reset), .h_arm(h_arm), .h_freeze(h_freeze), .h_rp_set(h_rp_set),
       .h_addr_set(h_addr_set), .h_ptr(h_ptr), .h_wr(h_wr), .h_wdata(h_wdata), .h_wr_ack(h_wr_ack),
-      .h_next(h_next), .h_q(h_q), .wp(wp), .rp(rp), .frozen(frozen), .trig(trig),
+      .h_next(h_next), .h_q(h_q), .h_qv(h_qv), .wp(wp), .rp(rp), .frozen(frozen), .trig(trig),
       .ovf(ovf), .dropped(dropped), .clr(clr_stat),
       .mem_en(dmem_en), .mem_we(dmem_we), .mem_addr(dmem_addr), .mem_d(dmem_d), .mem_bm(dmem_bm),
       .mem_q(dmem_q));

@@ -40,7 +40,7 @@ module tt_um_moirai (
   wire [3:0]  tx_ne, tx_full, tx_pop, tx_push, sig;
   wire [19:0] tx_level;
   wire        ev_late, ev_spin, miso, cfg_wrap, cfg_det, cfg_mark;
-  wire        h_reset, h_arm, h_freeze, h_rp_set, h_addr_set, h_next, h_wr, h_wr_ack;
+  wire        h_reset, h_arm, h_freeze, h_rp_set, h_addr_set, h_next, h_wr, h_wr_ack, h_qv;
   wire        frozen, trig, ovf, dropped;
 
   moirai_sys sys (
@@ -56,7 +56,7 @@ module tt_um_moirai (
       .cfg_mark(cfg_mark), .cfg_split(cfg_split), .cfg_post(cfg_post),
       .h_reset(h_reset), .h_arm(h_arm), .h_freeze(h_freeze), .h_rp_set(h_rp_set),
       .h_addr_set(h_addr_set), .h_ptr(h_ptr), .h_wr(h_wr), .h_wdata(mw_data), .h_wr_ack(h_wr_ack),
-      .h_next(h_next), .h_q(h_q), .wp(wp), .rp(rp), .frozen(frozen), .trig(trig),
+      .h_next(h_next), .h_q(h_q), .h_qv(h_qv), .wp(wp), .rp(rp), .frozen(frozen), .trig(trig),
       .ovf(ovf), .dropped(dropped),
       .ev_late(ev_late), .ev_spin(ev_spin), .sig(sig), .active(active), .max_lag(max_lag));
 
@@ -91,12 +91,12 @@ module tt_um_moirai (
       .kill_all(kill_all), .clr_flags(clr_flags), .cfg_lat(cfg_lat), .cfg_od(cfg_od),
       .spawn_req(spawn_req), .spawn_pc(spawn_pc), .spawn_frame(spawn_frame), .spawn_ack(spawn_ack),
       .mw_req(mw_req), .mw_addr(mw_addr), .mw_data(mw_data), .mw_ack(mw_go),
-      .tx_push(tx_push), .tx_din(tx_din), .tx_level(tx_level),
+      .tx_push(tx_push), .tx_din(tx_din), .tx_level(tx_level), .tx_full(tx_full),
       .cfg_maska(cfg_maska), .cfg_maskb(cfg_maskb), .cfg_wrap(cfg_wrap), .cfg_det(cfg_det),
       .cfg_mark(cfg_mark), .cfg_split(cfg_split), .cfg_post(cfg_post),
       .h_reset(h_reset), .h_arm(h_arm), .h_freeze(h_freeze), .h_rp_set(h_rp_set),
       .h_addr_set(h_addr_set), .h_next(h_next), .h_ptr(h_ptr), .h_wr(h_wr), .h_wr_ack(h_wr_ack),
-      .h_q(h_q), .wp(wp), .rp(rp), .tstat({frozen, trig, dropped, ovf}),
+      .h_q(h_q), .h_qv(h_qv), .wp(wp), .rp(rp), .tstat({frozen, trig, dropped, ovf}),
       .flags({sticky[5:4], ovf, |active, sticky[3:0]}), .active(active), .max_lag(max_lag));
 
   assign uio_out = pin_o[7:0];
@@ -104,5 +104,5 @@ module tt_um_moirai (
   // uo[6]: the trace has something to read, or a flag is up
   assign uo_out  = {miso, (wp != rp) | (|sticky) | ovf, pin_o[13:8] & pin_oe[13:8]};
 
-  wire _unused = &{1'b0, ena, tx_full, pin_o[15:14], pin_oe[15:14]};
+  wire _unused = &{1'b0, ena, pin_o[15:14], pin_oe[15:14]};
 endmodule

@@ -18,6 +18,8 @@ class Chip:
         s.d = dut; s.ui = 0x80 | 0x1f; s.ext = 0xff; s.exten = 0x00; s.busy = False; s.hooks = []
         s.tape = None                            # a list here records every cycle: bit k is pin k (0-7 the pads, 8-13 the outputs)
         s.q = [[] for _ in range(4)]; s.qw = [[] for _ in range(4)]; s.qt = [[] for _ in range(4)]; s.trace = []; s.ep = None; s.split = 0; s.haddr = None
+        s.reread = 0                             # memory reads done again because a word had not arrived
+        s.lossy = False                          # True in a test that makes the host port drop things on purpose
     async def start(s, lat=10, od=0):
         d = s.d; d.ena.value = 1; d.ui_in.value = s.ui; d.uio_in.value = 0xff; d.rst_n.value = 0
         import cocotb
@@ -91,6 +93,11 @@ class Chip:
         with open(f'{FW}/{name}.s') as f: p = Asm(f.read(), origin=at, defs=defs)
         await s.wr(8, [at >> 8, at & 255] + [b for w in p.words for b in w.to_bytes(4, 'big')])
         return p.labels
+    async def load_text(s, text, at=0, **defs):
+        """Assemble a program given as text and load it."""
+        p = Asm(text, origin=at, defs=defs)
+        await s.wr(8, [at >> 8, at & 255] + [b for w in p.words for b in w.to_bytes(4, 'big')])
+        return p.labels
     async def load_sv(s, name, at=0, **params):
         """Compile sv/NAME.sv with tools/mosv.py and load it.  It starts at its first word."""
         import mosv
@@ -111,11 +118,25 @@ class Chip:
                        split >> 8, split & 255, post >> 8, post & 255])
         await s.wr(0, [0x10]); s.trace = []; s.ep = None; s.haddr = None
     async def trace_state(s):
-        """(write pointer, read pointer, {frozen, triggered, edge lost, full})"""
+        """(write pointer, read pointer, {write lost, word not ready, frozen, triggered, edge lost, full})"""
         b = await s.rd(6, 5); return b[0] << 8 | b[1], b[2] << 8 | b[3], b[4]
+    async def mem_words(s, addr, n):
+        """n memory words from addr.  The memory port serves the trace and the threads before the host, and
+        the host port cannot make its reader wait: a word that had not arrived when its turn came raises
+        'word not ready' (bit 4 of the trace state).  Then the address is set again, which clears it, and
+        the words are read again."""
+        for attempt in range(8):
+            if s.haddr != addr: await s.wr(0x0A, [addr >> 8, addr & 255])
+            b = await s.rd(9, 4 * n); s.haddr = None
+            st = (await s.trace_state())[2]
+            assert s.lossy or not st & 0x20, 'the host port had to drop something this test sent'
+            if not st & 0x10:
+                return [int.from_bytes(bytes(b[4*i:4*i+4]), 'big') for i in range(n)]
+            s.reread += 1
+        raise AssertionError(f'{n} memory words at {addr}: not ready in 8 attempts')
     async def mem_read(s, addr, n):
-        await s.wr(0x0A, [addr >> 8, addr & 255]); s.haddr = None
-        b = await s.rd(9, 4 * n); return [int.from_bytes(bytes(b[4*i:4*i+4]), 'big') for i in range(n)]
+        s.haddr = None
+        return await s.mem_words(addr, n)
     async def mem_write(s, addr, words):
         await s.wr(0x0A, [addr >> 8, addr & 255]); s.haddr = None
         await s.wr(9, [x for w in words for x in w.to_bytes(4, 'big')])
@@ -124,11 +145,10 @@ class Chip:
         wp, rp, st = await s.trace_state(); size = 512 - s.split
         n = (wp - rp) % size
         if not n: return 0
-        if s.haddr != rp: await s.wr(0x0A, [rp >> 8, rp & 255])
-        b = await s.rd(9, 4 * n); s.haddr = wp
+        ws = await s.mem_words(rp, n); s.haddr = wp
         if ack: await s.wr(6, [wp >> 8, wp & 255])
-        for i in range(n):
-            w = int.from_bytes(bytes(b[4*i:4*i+4]), 'big'); kind = w >> 28
+        for w in ws:
+            kind = w >> 28
             if kind == 2: s.ep = w & 0x0fffffff; continue
             t = None if s.ep is None else s.ep << 12 | (w >> 16 & 0xfff)
             s.trace.append((t, kind, w & 0xffff))

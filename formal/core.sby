@@ -27,6 +27,12 @@ isa_rest prove nt16 g_isarest
 wait     prove nt16 g_wait
 pipe     prove nt16 g_pipe
 family6  prove nt6  g_family
+--pycode-begin--
+# The same statements for the builds that matter, a thread at a time (family_props.vh says why that is sound).
+for nt in (14, 16):
+    for k in range(nt):
+        output("fam%d_%d prove nt%d g_fam g_k%d" % (nt, k, nt, k))
+--pycode-end--
 cover    cov   nt16 g_cover
 synccov  cov   nt16 g_sync
 
@@ -65,6 +71,10 @@ g_isarest: read_verilog -formal -D FORMAL -D F_ISA moirai_core.v
 g_wait:   read_verilog -formal -D FORMAL -D F_WAIT moirai_core.v
 g_pipe:   read_verilog -formal -D FORMAL -D F_PIPE moirai_core.v
 g_family: read_verilog -formal -D FORMAL -D F_FAMILY moirai_core.v
+--pycode-begin--
+for k in range(16):
+    output("g_k%d: read_verilog -formal -D FORMAL -D F_FAMILY -D F_FAM_K=%d moirai_core.v" % (k, k))
+--pycode-end--
 g_cover:  read_verilog -formal -D FORMAL -D F_PAST -D F_FUTURE -D F_COVER moirai_core.v
 nt14: chparam -set NT 14 moirai_core
 nt12: chparam -set NT 12 moirai_core

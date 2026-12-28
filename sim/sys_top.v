@@ -42,7 +42,7 @@ module sys_top (
       .cfg_mark(cfg_mark), .cfg_split(cfg_split), .cfg_post(cfg_post),
       .h_reset(h_reset), .h_arm(h_arm), .h_freeze(h_freeze), .h_rp_set(1'b0),
       .h_addr_set(h_addr_set), .h_ptr(h_ptr), .h_wr(1'b0), .h_wdata(32'd0), .h_wr_ack(h_wr_ack),
-      .h_next(h_next), .h_q(h_q), .wp(wp), .rp(rp), .frozen(frozen), .trig(trig),
+      .h_next(h_next), .h_q(h_q), .h_qv(), .wp(wp), .rp(rp), .frozen(frozen), .trig(trig),
       .ovf(ovf), .dropped(dropped),
       .ev_late(ev_late), .ev_spin(ev_spin), .sig(sig), .active(active), .max_lag(max_lag));
   moirai_ram imem (.clk(clk), .en(imem_en), .we(1'b0), .addr(imem_addr), .din(32'd0), .bm(32'd0), .q(imem_q));

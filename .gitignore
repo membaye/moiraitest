@@ -19,3 +19,4 @@ syn/netlist.v
 test/trace.vcd
 flow_report/
 formal/*_*/
+formal/*.log

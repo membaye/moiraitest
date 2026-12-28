@@ -68,6 +68,7 @@ module moirai_tape #(
     output reg           h_wr_ack,
     input  wire          h_next,       // the word at the host address was taken
     output wire [31:0]   h_q,
+    output wire          h_qv,         // h_q is the word at the host address
     output reg  [AW-1:0] wp,
     output reg  [AW-1:0] rp,
     output reg           frozen,
@@ -147,6 +148,7 @@ module moirai_tape #(
   wire [AW-1:0] h_inc = (h_addr == TOP) ? cfg_split : h_addr + 1'b1;
   wire          hw_v  = h_wr & ~h_wr_ack;
   assign h_q = hq;
+  assign h_qv = hq_v;
 
   // ------------------------------------------------- one SRAM access a cycle
   wire put_wr = ~rec_wr & put_v;
@@ -270,4 +272,8 @@ module moirai_tape #(
       if (h_addr_set)     begin h_addr <= h_ptr; hq_v <= 1'b0; end
     end
   end
+
+`ifdef FORMAL
+`include "tape_props.vh"   // properties for the proofs in formal/
+`endif
 endmodule

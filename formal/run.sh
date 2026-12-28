@@ -1,8 +1,11 @@
 #!/bin/sh
 # Runs every proof and prints one line for each.  Needs SymbiYosys (sby), Yosys and the Yices solver, for
 # example from the OSS CAD Suite.  Usage: sh formal/run.sh     (exit status 0 only if all of them pass)
+#   sh formal/run.sh fam16    only the family proofs of the 16-thread build (the longest by far: sixteen tasks)
+#   sh formal/run.sh rest     everything else
 cd "$(dirname "$0")" || exit 1
 fail=0
+what=${1:-all}
 echo "| proof | what it shows | result | seconds |"
 echo "|---|---|---|---|"
 run() {  # file task description
@@ -11,6 +14,17 @@ run() {  # file task description
   [ "$r" = PASS ] || fail=1
   echo "| $1 $2 | $3 | ${r:-ERROR} | $(( $(date +%s) - s )) |"
 }
+slices() {  # threads description: the family statements, one task for each thread, several at a time
+  s=$(date +%s); r=PASS
+  seq 0 $(($1 - 1)) | xargs -P "$(nproc 2>/dev/null || echo 2)" -I{} sh -c "sby -f core.sby fam$1_{} > fam$1_{}.log 2>&1"
+  for k in $(seq 0 $(($1 - 1))); do grep -q 'DONE (PASS' "fam$1_$k.log" || r=FAIL; done
+  [ "$r" = PASS ] || fail=1
+  echo "| core fam$1_0 to fam$1_$(($1 - 1)) | $2 | $r | $(( $(date +%s) - s )) |"
+}
+if [ "$what" = fam16 ]; then
+  slices 16 "the ancestry of threads is a forest with nobody dead in it: the 16-thread build, a thread at a time"
+  exit $fail
+fi
 run core order16 "the pick is the earliest ready thread, lowest id first; no thread is issued twice (16 threads)"
 run core order14 "the same in the 14-thread build, the one that is laid out"
 run core order12 "the same in the 12-thread build"
@@ -38,9 +52,15 @@ run core isa_misc  "does what docs/ISA.md says, for every word and every state: 
 run core isa_rest  "an instruction that is fetched again, a pop that waits, an empty stage: nothing changes"
 run core wait      "a wait resumes at the first moment at or after its time at which the pin shows what it waits for"
 run core pipe      "every instruction is the word at its thread's pc and finds the thread as its last instruction left it"
-run core family6   "the ancestry of threads is a forest with nobody dead in it (six-thread build)"
+run core family6   "the ancestry of threads is a forest with nobody dead in it (six-thread build, all statements at once)"
+slices 14 "the same for the 14-thread build that is laid out, a thread at a time"
+[ "$what" = rest ] || slices 16 "the same for the 16-thread build"
 run core cover   "the situations the four proofs speak about do occur"
 run core synccov "so do delays that follow a line: the edge early, on time, late, and none"
 run fifo prove   "a host FIFO returns the bytes pushed, in order, and nothing else"
 run fifo cover   "a byte travels through a full FIFO"
+run tape prove   "trace and data memory: every word is what its writers left there, for the host and for a thread; one access a cycle; a record waits until written; every record follows a word with the rest of its time"
+run tape cover   "a host read, a store read back while it waits, a full ring, a ring that wraps"
+run host prove   "host port: every byte written has its effect once; what waits to be taken is not touched; every byte read is the one the protocol names; a word not ready or a write that cannot be kept raises its flag"
+run host cover   "a memory word read whole, one sent before it arrived, a byte for a full FIFO"
 exit $fail
