@@ -79,8 +79,9 @@ def shared(m):
 
 def run_model(words, m, stim, lat, device=None):
     """The compiled program in the reference model.  A pin with both an output and an input port is a wired-AND bus
-    with a pull-up: the program reads its own drive LAT + 2 cycles after writing it (LAT, then the two flip-flops
-    every input goes through), ANDed with what the stimulus and the device do.  device(T, bus) is a model of the
+    with a pull-up: the program reads its own drive LAT + 4 cycles after the write's logical time, as on the chip
+    (LAT to the pad, the two flip-flops every input goes through, the history; measured by the test loop_delay),
+    ANDed with what the stimulus and the device do.  device(T, bus) is a model of the
     other end: it is given the levels of the cycle before, by input port name, and returns the levels it drives."""
     pins = {n: p for n, d, p, _ in m['ports']}; sh = shared(m)
     n = stim['cycles'] + lat + 4
@@ -96,8 +97,8 @@ def run_model(words, m, stim, lat, device=None):
         v = 0
         for name in innames:
             e = given[name][T] & dev.get(name, 1); ext[name].append(e); lvl = e
-            if name in sh and T >= 2:
-                o, oe = hist[T - 2]; q = pins[name]
+            if name in sh and T >= 4:
+                o, oe = hist[T - 4]; q = pins[name]
                 if oe >> q & 1 and not o >> q & 1: lvl = 0
             bus[name] = lvl; v |= lvl << pins[name]
         cur[0] = v; g.changed = 0 if prev is None else v ^ prev; prev = v; seen.append(v)
@@ -152,8 +153,8 @@ def run_icarus(src, m, stim, keep=None, ext=None, lat=8):
         if name in sh:                    # the pin as the program sees it: the other end, and its own drive after the way out and back
             o = sh[name]
             # a program woken by a pin runs at T - 0.5 here and means cycle T: count the delay from T
-            tb += [f'  logic {o}_late = 1\'bz;', f'  always @({o}) {o}_late <= #({lat + 1.25} + $ceil($realtime) - $realtime) {o};',
-                   f'  initial #0.1 {o}_late <= #{lat + 1.15} {o};']
+            tb += [f'  logic {o}_late = 1\'bz;', f'  always @({o}) {o}_late <= #({lat + 3.25} + $ceil($realtime) - $realtime) {o};',
+                   f'  initial #0.1 {o}_late <= #{lat + 3.15} {o};']
             sample.append(f'{name} = {name}_raw & ~({o}_late === 1\'b0);')
         else: sample.append(f'{name} = {name}_raw;')
     tb.append(f'  {m["name"]} dut ({", ".join(f".{p[0]}({p[0]})" for p in ports)});')

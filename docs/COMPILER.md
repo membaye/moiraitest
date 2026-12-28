@@ -162,8 +162,8 @@ The random tests found each of these.
    controller releases the clock and waits for the pin itself to be high
    (`scl_o = 1; wait (scl);`), which a target that stretches the clock needs
    anyway. The checker models the gap for two-port pins: in the simulator the
-   program's own drive reaches its input `LAT + 2` cycles late, as on the
-   chip, so a program that forgets it fails there too.
+   program's own drive reaches its input `LAT + 4` cycles late, as on the
+   chip (the test `loop_delay` measures it), so a program that forgets it fails there too.
 10. **Order within an instant.** Threads that are ready at the same instant run
    lowest number first on the chip and in no promised order in Verilog. A
    program that depends on it is a race in either world.

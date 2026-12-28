@@ -637,3 +637,12 @@ async def ps2_host(dut):
     assert got[0] & 0xff == 0xED and got[0] >> 8 & 1 == 1 ^ bin(0xED).count('1') & 1 and got[0] >> 9 == 1
     await c.clk(3 * H); await dev_send(0xAB); assert await c.recv(0, 1) == [0xAB]        # and it listens again
     assert (await c.flags()) & 0xE2 == 0
+
+@cocotb.test()
+async def loop_delay(dut):
+    """fw/loop.s: a program sees its own pin write LAT + 4 cycles after the write's logical time."""
+    for lat in (5, 10, 16):
+        c = Chip(dut); await c.start(lat=lat); L = await c.load('loop'); await c.go(L['loop']); await c.clk(700); await c.poll()
+        assert len(c.qw[0]) == 1 and len(c.qw[1]) == 1 and c.qw[1][0] - c.qw[0][0] == lat + 4, (lat, c.qw[0], c.qw[1])
+        assert (await c.flags()) & 0x80 == 0
+

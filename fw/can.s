@@ -17,16 +17,17 @@
 // length and the data as bytes, then sig 1 and an acknowledge on the bus if
 // the CRC was right, sig 2 and silence if not.
 //
-// Time: a bit written at t is on the bus LATC cycles later (the latency
-// setting plus the two flip-flops every input passes).  The transmitter looks
-// at the bus three quarters of a bit after writing, which is 60 % into the bit
-// as the bus has it.  The receiver takes all its timing from the edge that
+// Time: a node sees its own write LATC cycles after the write's logical time:
+// the latency setting to the pad, and four more back through the two flip-flops
+// every input passes and the history (fw/loop.s measures it).  With the latency
+// at 16, LATC is 20.  The transmitter looks at the bus three quarters of a bit
+// after writing, which is 58 % into the bit as the bus has it.  The receiver takes all its timing from the edge that
 // starts the frame, and samples at 75 %.  It does not resynchronise within a
 // frame: the two clocks may differ by 0.15 %.
 .pin TX 0
 .pin RX 0
 .equ BIT 120
-.equ ACKD 12                    // BIT/4 - LATC: from the receiver's sample to its write for the ACK slot
+.equ ACKD 10                    // BIT/4 - LATC: from the receiver's sample to its write for the ACK slot
 
 tx_a:   pinx 0
         ldi  r5, 0              // where this node keeps its frame in data memory
