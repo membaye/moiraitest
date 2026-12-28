@@ -26,4 +26,8 @@ module moirai_fifo #(parameter AW = 4) (
       if (push & ~full) begin m[wp[AW-1:0]] <= din; wp <= wp + 1'b1; end
       if (pop & ne) rp <= rp + 1'b1;
     end
+
+`ifdef FORMAL
+`include "fifo_props.vh"   // properties for the proofs in formal/
+`endif
 endmodule

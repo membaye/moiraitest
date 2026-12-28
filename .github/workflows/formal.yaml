@@ -1,0 +1,25 @@
+name: formal
+
+# Proves the properties in formal/ for every program and every input (SymbiYosys, k-induction),
+# then plants faults in the RTL and checks that the proofs stop passing.
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  prove:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: YosysHQ/setup-oss-cad-suite@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Proofs
+        run: |
+          sh formal/run.sh > proofs.md; s=$?
+          cat proofs.md | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $s
+      - name: Planted faults
+        run: python3 formal/planted.py | tee -a "$GITHUB_STEP_SUMMARY"

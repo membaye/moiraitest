@@ -130,6 +130,6 @@ Weak points: a quarter of the random programs are refused (they are written with
 
 - Gate-level tests run at zero delay: timing is checked by static analysis only, and at the slow corner the layout does not make 60 MHz (docs/LAYOUT.md).
 - Nothing has run on an FPGA or against real parts.
-- There are no formal proofs yet. The small blocks (FIFO, trace pointers) are the candidates.
+- The proofs in [formal/](../formal/README.md) cover the order rule, the history, the schedule, the late flag and the FIFOs, for every program. They do not yet cover the instruction semantics, the pipeline's squash and retry, the trace and data memory port or the host port.
 - Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), and the compiler's checker measures it for a given run (section 7), but nothing proves a program free of it for every input, and the hand-written programs are checked only by the late flag in their tests.
 - The host port is tested at one SCK rate and phase.

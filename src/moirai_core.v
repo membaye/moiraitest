@@ -723,4 +723,8 @@ module moirai_core #(
       end
     end
   end
+
+`ifdef FORMAL
+`include "core_props.vh"   // properties for the proofs in formal/
+`endif
 endmodule

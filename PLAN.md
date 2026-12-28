@@ -51,7 +51,7 @@ Done on 22 December, second round: trace and data memory, replay, wide I/O, full
 4. **The time budget is easy to break.** About a dozen instructions fit in one instant across all threads. The checker reports an overrun for a given run, and the chip raises its late flag; nothing proves a program free of one.
 5. **Nothing has run on hardware, and nothing will before the deadline.** There is no FPGA board. The evidence is simulation, the gate-level netlist and static timing.
 6. **The host reads memory last.** While the trace writes a word in every cycle, a host read is sent the previous word again and is not told (docs/TRACE.md). Found by lockstep on 27 December; left as a documented limit, since the cure is a status bit in frozen RTL.
-7. **No proofs.** The claim that scheduling is invisible rests on lockstep, the planted bugs and mutation, not on a formal proof.
+7. **Proofs cover the kernel's three rules, not the whole chip.** The order rule, the history and the schedule are proved for every program (formal/, 28 December). That each instruction does what the instruction set says, and that the pipeline's squash and retry keep visits in the model's order, still rest on lockstep, the planted bugs and mutation.
 
 ## Test gaps
 

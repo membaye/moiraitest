@@ -18,3 +18,4 @@ test/results.xml
 syn/netlist.v
 test/trace.vcd
 flow_report/
+formal/*_*/

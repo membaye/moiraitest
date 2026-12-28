@@ -1,0 +1,31 @@
+[tasks]
+order16  prove nt16 g_order
+order12  prove nt12 g_order
+order9   prove nt9  g_order
+past     prove nt16 g_past
+future   prove nt16 g_future
+late     prove nt16 g_late
+cover    cov   nt16 g_cover
+
+[options]
+prove: mode prove
+prove: depth 2
+cov: mode cover
+cov: depth 40
+
+[engines]
+smtbmc yices
+
+[script]
+g_order:  read_verilog -formal -D FORMAL -D F_ORDER moirai_core.v
+g_past:   read_verilog -formal -D FORMAL -D F_PAST moirai_core.v
+g_late:   read_verilog -formal -D FORMAL -D F_LATE moirai_core.v
+g_future: read_verilog -formal -D FORMAL -D F_FUTURE moirai_core.v
+g_cover:  read_verilog -formal -D FORMAL -D F_PAST -D F_FUTURE -D F_COVER moirai_core.v
+nt12: chparam -set NT 12 moirai_core
+nt9:  chparam -set NT 9 moirai_core
+prep -top moirai_core
+
+[files]
+../src/moirai_core.v
+core_props.vh
