@@ -58,6 +58,14 @@ class Chip:
             s.bus = s.chip & (s.ext | ~s.exten) & 0xff
             if s.tape is not None: s.tape.append(s.bus | s.uo << 8)
             d.uio_in.value = s.bus; d.ui_in.value = s.ui; s.cyc += 1
+    def decode(s, pins, stack, show, rate=60e6, skip=0, tape=None):
+        """What sigrok's decoders (tools/sigrok.py) make of the recorded pins; None if sigrok-cli is not installed.
+        SIGROK_SHOW=n prints the first n annotations."""
+        import sigrok
+        tape = s.tape if tape is None else tape
+        out = sigrok.decode([[x >> k & 1 for x in tape[skip:]] for k in pins], stack, show, rate)
+        if os.environ.get('SIGROK_SHOW') and out is not None: print('SIGROK', stack, len(out), out[:int(os.environ['SIGROK_SHOW'])])
+        return out
     def set_ui(s, k, v): s.ui = s.ui & ~(1 << k) | (v << k)
     def drive(s, k, v):
         """v = 0, 1 or None (release)"""

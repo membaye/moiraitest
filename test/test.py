@@ -103,7 +103,7 @@ async def systemverilog_programs(dut):
 async def onewire_from_systemverilog(dut):
     """sv/onewire.sv on one open-drain pin, against a device that answers the read-ROM command (tools/devices.py)."""
     import devices
-    c = Chip(dut); await c.start(lat=16); rom = [0x28, 0xff, 0x4b, 0x46, 0x92, 0x16, 0x03, 0x5c]; US = 8
+    c = Chip(dut); await c.start(lat=16); c.tape = []; rom = [0x28, 0xff, 0x4b, 0x46, 0x92, 0x16, 0x03, 0x5c]; US = 8
     await c.load_sv('onewire', US=US); await c.go(0); await c.clk(50)
     await c.send(0, [0]); assert await c.recv(0, 1) == [0]                  # nothing on the wire: no presence pulse
     dev = devices.OneWireDevice(rom, us=US)
@@ -114,12 +114,15 @@ async def onewire_from_systemverilog(dut):
     await c.send(0, [1, 0x33] + [2] * 8); assert await c.recv(0, 8) == rom and dev.got == [0x33]
     await c.send(0, [0, 1, 0x55, 2]); assert await c.recv(0, 2) == [1, 0xff] and dev.got[:2] == [0x33, 0x55]   # a command it does not know: silence
     assert (await c.flags()) & 0xE0 == 0
+    got = c.decode([0], 'onewire_link:owr=0,onewire_network', 'onewire_network', rate=US * 1e6)   # sigrok, told that US cycles are a microsecond
+    assert got is None or got == ['Reset/presence: false', 'Reset/presence: true', "ROM command: 0x33 'Read ROM'", 'ROM: 0x5c031692464bff28',
+                                  'Reset/presence: true', "ROM command: 0x55 'Match ROM'"], got
 
 @cocotb.test()
 async def swd_host(dut):
     """fw/swd.s against a model of a debug port (tools/devices.py): reset, ID, write and read back, WAIT, nobody there."""
     import devices
-    c = Chip(dut); await c.start(lat=16); L = await c.load('swd'); tgt = devices.SwdTarget(); here = [True]
+    c = Chip(dut); await c.start(lat=16); c.tape = []; L = await c.load('swd'); tgt = devices.SwdTarget(); here = [True]
     def wire():
         chip = c.chip >> 1 & 1 if c.chipoe >> 1 & 1 else None
         d = tgt(c.cyc, c.chip & 1, chip if chip is not None else 1) if here[0] else None
@@ -141,6 +144,9 @@ async def swd_host(dut):
     assert [x[1] for x in tgt.log if x[0] == 'request' and x[2]] == [0xA5, 0xA9, 0xB1, 0x8D, 0x95, 0x87, 0xA5]   # (the switch sequence holds one malformed request)
     here[0] = False; assert await read(0xA5) == (7, None, None)                       # nobody there: the pull-up answers
     assert (await c.flags()) & 0xE0 == 0
+    got = c.decode([0, 1], 'swd:swclk=0:swdio=1', 'swd')                                          # sigrok's SWD decoder
+    assert got is None or got[:15] == ['LINERESET', 'JTAG->SWD', 'LINERESET', 'IDCODE', 'OK', '0x2ba01477', 'W CTRL/STAT', 'OK', '0x50000f01',
+                                       'W SELECT', 'OK', '0x000000f0', 'R CTRL/STAT', 'OK', '0x50000f01'], got
 
 @cocotb.test()
 async def can_three_nodes(dut):
@@ -151,8 +157,10 @@ async def can_three_nodes(dut):
     await c.trace_setup(split=16)                # the transmitters keep their frames in the first 16 words of the memory
     mon = devices.CanMonitor(); ext = devices.CanSender()
     wave = [] if os.environ.get('CANWAVE') else None          # CANWAVE=file: every cycle of the bus, for tools/canwave.py
+    line = []
     def bus():                                   # three open-drain pins and the outside sender on one wire
         v = int(c.chip & 7 == 7) & ext(c.cyc); mon(c.cyc, v)
+        line.append(v)
         if wave is not None: wave.append((c.cyc, c.chip & 7, ext(c.cyc), v))
         for k in range(3): c.drive(k, None if v else 0)
     c.hooks = [bus]
@@ -187,6 +195,10 @@ async def can_three_nodes(dut):
     assert mon.frames[6] == (0x321, [9, 8, 7], False, False, True) and (await c.flags()) & 2
     assert await heard(1) == [(0x321, [9, 8, 7])]
     assert not mon.errors and (await c.flags()) & 0x80 == 0
+    # sigrok's CAN decoder reads the same wire: identifier, length, data and acknowledge of all seven frames
+    got = c.decode([0], 'can:can_rx=0:nominal_bitrate=500000:sample_point=70', 'can=id:dlc:data:ack-slot', tape=line[:c.cyc - 600])
+    want = [x for i, d, _, ack, _ in mon.frames for x in [f'Identifier: {i} (0x{i:x})', f'Data length code: {len(d)}'] + [f'Data byte {k}: 0x{b:02x}' for k, b in enumerate(d)] + ['ACK slot: ' + ('ACK' if ack else 'NACK')]]
+    assert got is None or got == want, (got, want)
     # no receiver: the frame goes out whole and nobody acknowledges
     await c.kill(); await c.trace_setup(split=16); await c.go(L['tx_a'], 0); await c.clk(1400)
     await c.send(0, fr(0x2AA, [0x42])); assert await c.recv(0, 1) == [1]; await c.clk(1300)
@@ -194,7 +206,7 @@ async def can_three_nodes(dut):
 
 @cocotb.test()
 async def spi_all_modes(dut):
-    c = Chip(dut); await c.start(lat=11); R = random.Random(1)
+    c = Chip(dut); await c.start(lat=11); c.tape = []; R = random.Random(1)
     for mode, (A, B, IDLE) in enumerate([(0, 1, 0), (1, 0, 0), (1, 0, 1), (0, 1, 1)]):
         cpha = mode & 1; cpol = mode >> 1
         await c.kill(); L = await c.load('spi', A=A, B=B, IDLE=IDLE, HALF=12); await c.go(L['spi']); await c.clk(60)
@@ -213,6 +225,9 @@ async def spi_all_modes(dut):
         c.hooks = [dev]
         await c.send(0, [5] + tx); r = await c.recv(0, 5); await c.clk(80)
         assert got == tx and r == reply, (mode, got, tx, r, reply); c.hooks = []
+        st = f'spi:clk=0:mosi=1:miso=2:cs=3:cpol={mode >> 1}:cpha={mode & 1}'             # sigrok's SPI decoder, told the mode
+        so, si = c.decode([0, 1, 2, 3], st, 'spi=mosi-data'), c.decode([0, 1, 2, 3], st, 'spi=miso-data'); c.tape = []
+        assert so is None or (so == [f'{x:02X}' for x in tx] and si == [f'{x:02X}' for x in reply]), (mode, so, si)
     assert (await c.flags()) & 0xE0 == 0
 
 @cocotb.test()
@@ -280,7 +295,7 @@ async def i2c_from_systemverilog(dut):
     await i2c_controller_body(dut, True)
 
 async def i2c_controller_body(dut, sv):
-    c = Chip(dut); await c.start(od=3, lat=15)
+    c = Chip(dut); await c.start(od=3, lat=15); c.tape = []
     s = dict(scl=1, sda=1, on=False, n=0, sh=0, st='idle', mem=[], rd=[0x3C, 0x81], hold=0, hang=False, addr=None, out=None)
     def dev():
         bus = c.chip & (c.ext | ~c.exten); scl, sda = bus & 1, bus >> 1 & 1; p, q = s['scl'], s['sda']; s['scl'], s['sda'] = scl, sda
@@ -322,6 +337,10 @@ async def i2c_controller_body(dut, sv):
     await c.kill(); await c.go(L['ctrl']); await c.clk(50)
     await c.send(0, [2, 0xA0, 0x55]); assert await c.recv(0, 1) == [2]
     assert (await c.flags()) & 0xE0 == 0
+    got = c.decode([0, 1], 'i2c:scl=0:sda=1', 'i2c=address-read:address-write:data-read:data-write:nack')   # and sigrok's reading of the two wires
+    want = ['Write', 'Address write: 50', 'Data write: 12', 'Data write: EF', 'Read', 'Address read: 50', 'Data read: 3C', 'Data read: 81', 'NACK',
+            'Write', 'Address write: 21', 'NACK', 'Write', 'Address write: 50', 'Data write: 77', 'Write', 'Address write: 50']
+    assert got is None or got == want, got
 
 def fcs(d): return zlib.crc32(bytes(d)).to_bytes(4, 'little')
 
@@ -379,7 +398,7 @@ def usb_bits(data, crc=True):
 
 @cocotb.test()
 async def usb_low_speed(dut):
-    c = Chip(dut); await c.start(lat=16); L = await c.load('usb_ls'); await c.go(L['usb']); c.drive(0, 0); c.drive(1, 1); await c.clk(100)
+    c = Chip(dut); await c.start(lat=16); c.tape = []; L = await c.load('usb_ls'); await c.go(L['usb']); c.drive(0, 0); c.drive(1, 1); await c.clk(100)
     pkt = [0xC3, 0x80, 0x06, 0xff, 0xff, 0x3f, 0x00]
     c.drive(0, None); c.drive(1, None); wave = []; c.hooks = [lambda: wave.append(c.chip & 3 if int(dut.uio_oe.value) & 3 == 3 else None)]
     await c.send(0, [len(pkt)] + pkt); await c.clk(40 * 130); c.hooks = []
@@ -401,6 +420,8 @@ async def usb_low_speed(dut):
         for b in bits: lvl = lvl if b else 3 - lvl; await put(lvl)
         for v in (0, 0, 2, 2, 2): await put(v)
         assert await c.recv(1, len(body)) == body; assert (await c.flags()) & 0xEF == 1
+    got = c.decode([0, 1], 'usb_signalling:dp=0:dm=1:signalling=low-speed,usb_packet:signalling=low-speed', 'usb_packet')   # sigrok's USB decoders
+    assert got is None or [x for x in got if '[' in x] == ['DATA0 [ 80 06 FF FF 3F 00 ]', 'DATA1 [ FF 7F 00 FE ]', 'DATA1 [ FF 7F 00 FE ]'], got
 
 @cocotb.test()
 async def autobaud_by_race(dut):
@@ -453,7 +474,7 @@ async def self_test_on_internal_wires(dut):
 @cocotb.test()
 async def eeprom_emulator(dut):
     """An I2C EEPROM whose contents live in the data memory, with the host looking in from the side."""
-    c = Chip(dut); await c.start(od=3, lat=14); L = await c.load('eeprom'); m = I2CMaster(c, 30)
+    c = Chip(dut); await c.start(od=3, lat=14); c.tape = []; L = await c.load('eeprom'); m = I2CMaster(c, 30)
     await c.mem_write(0, [0] * 128)                                          # the 256 bytes, one per half word
     await c.mem_write(8, [0x00BB00AA, 0x00DD00CC])                           # bytes 16..19, put there by the host
     await c.go(L['ee']); await c.clk(60)
@@ -469,6 +490,9 @@ async def eeprom_emulator(dut):
     await m.start(); assert await m.wr(0x42) == 1; await m.stop()                          # another device's address
     w = await c.mem_read(0x20, 2); assert [w[0] & 255, w[0] >> 16 & 255, w[1] & 255, w[1] >> 16 & 255] == [0xDE, 0xAD, 0xBE, 0xEF]
     assert (await c.flags()) & 0xE0 == 0
+    got = c.decode([0, 1], 'i2c:scl=0:sda=1,eeprom24xx', 'eeprom24xx')                          # sigrok's decoder for 24xx EEPROMs
+    assert got is None or [x for x in got if '(' in x] == ['Page write (addr=40, 4 bytes): DE AD BE EF', 'Sequential random read (addr=41, 3 bytes): AD BE EF',
+                                                          'Sequential random read (addr=10, 4 bytes): AA BB CC DD'], got
 
 def i2c_decode(recs, scl=0, sda=1):
     """I2C bytes from recorded pin levels: [(time of the ninth clock, byte, acknowledged)], and 'S'/'P' marks."""
@@ -590,7 +614,7 @@ class Tap:
 @cocotb.test()
 async def jtag_controller(dut):
     """Read the IDCODE of a TAP model, then put it in BYPASS and pass a pattern through."""
-    c = Chip(dut); await c.start(lat=16); L = await c.load('jtag'); tap = Tap(0x4BA00477); p = [0]
+    c = Chip(dut); await c.start(lat=16); c.tape = []; L = await c.load('jtag'); tap = Tap(0x4BA00477); p = [0]
     def dev():
         tck = c.chip & 1
         if tck and not p[0]: tap.rise(c.chip >> 1 & 1, c.chip >> 2 & 1)
@@ -610,11 +634,14 @@ async def jtag_controller(dut):
     assert tap.ir == 0xf and tap.st == 'SDR'
     assert await shift(8, 0, 0xA5) == (0xA5 << 1 & 0xff)     # the same bits, one clock late
     assert (await c.flags()) & 0xE0 == 0
+    got = c.decode([0, 1, 2, 3], 'jtag:tck=0:tms=1:tdi=2:tdo=3', 'jtag')                            # sigrok's JTAG decoder
+    assert got is None or [x for x in got if 'TD' in x][:4] == ['DR TDI: 00000000000000000000000000000000 (0x0), 32 bits', 'DR TDO: 01001011101000000000010001110111 (0x4ba00477), 32 bits',
+                                                               'IR TDI: 1111 (0xf), 4 bits', 'IR TDO: 0001 (0x1), 4 bits'], got
 
 @cocotb.test()
 async def ps2_host(dut):
     """A PS/2 device model clocks bytes in and out; sending cuts off the receiver."""
-    c = Chip(dut); await c.start(od=3, lat=12); L = await c.load('ps2', HOLD=600); H = 40; got = []
+    c = Chip(dut); await c.start(od=3, lat=12); c.tape = []; L = await c.load('ps2', HOLD=600); H = 40; got = []
     async def clock(v=None):
         if v is not None: c.drive(1, None if v else 0)
         await c.clk(H); c.drive(0, 0); await c.clk(H); c.drive(0, None)
