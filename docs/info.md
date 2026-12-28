@@ -25,7 +25,7 @@ The host port is an SPI target (mode 0, SCK at most clk/8; write-only streams wo
 | 10-13 | host-to-thread FIFO | |
 | 1C-1F | | FIFO bytes free |
 
-Programs in `fw/` (assembly) and `sv/` (SystemVerilog, compiled by `tools/mosv.py`): UART, SPI controller and target, I2C controller, target and EEPROM, 10BASE-T Ethernet, low-speed USB packets, a full-speed USB device that a host can enumerate, CAN with arbitration, SWD host, JTAG, PS/2, quad SPI flash, 1-Wire, WS2812 LEDs, DShot600, DMX512, LIN, I2S, baud-rate detection.
+Programs in `fw/` (assembly) and `sv/` (SystemVerilog, compiled by `tools/mosv.py`): UART, SPI controller and target, I2C controller, target and EEPROM, 10BASE-T Ethernet, low-speed USB packets, a full-speed USB device that a host can enumerate, CAN with arbitration, SWD host, JTAG, PS/2, quad SPI flash, 1-Wire, WS2812 LEDs, DShot600, DMX512, LIN, I2S, MIDI, NEC and RC-5 infrared, Wiegand, DALI, MDIO, servo and stepper signals, Morse, HDMI CEC, baud-rate detection.
 
 Assemble `fw/uart.s`, load it at address 0, start pc 0, and write bytes to address 10. They appear on uo[0] at 115200 baud with a 60 MHz clock. Bytes received on ui[0] arrive as records: read the pointers at 06, read that many words at 09, then write the new read pointer to 06.
 

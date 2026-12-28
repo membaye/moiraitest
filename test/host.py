@@ -16,6 +16,7 @@ class Chip:
     """ui[7]=CSn ui[6]=MOSI ui[5]=SCK uo[7]=MISO.  Protocol pins: uio[7:0], ui[4:0] = pins 8-12, uo[5:0] = pins 8-13."""
     def __init__(s, dut):
         s.d = dut; s.ui = 0x80 | 0x1f; s.ext = 0xff; s.exten = 0x00; s.busy = False; s.hooks = []
+        s.tape = None                            # a list here records every cycle: bit k is pin k (0-7 the pads, 8-13 the outputs)
         s.q = [[] for _ in range(4)]; s.qw = [[] for _ in range(4)]; s.qt = [[] for _ in range(4)]; s.trace = []; s.ep = None; s.split = 0; s.haddr = None
     async def start(s, lat=10, od=0):
         d = s.d; d.ena.value = 1; d.ui_in.value = s.ui; d.uio_in.value = 0xff; d.rst_n.value = 0
@@ -55,6 +56,7 @@ class Chip:
                 if int(k.xv.value): s.trail.append((s.cyc, int(k.xth.value), hex(int(k.xpc.value)), int(k.lag.value)))
             for h in s.hooks: h()
             s.bus = s.chip & (s.ext | ~s.exten) & 0xff
+            if s.tape is not None: s.tape.append(s.bus | s.uo << 8)
             d.uio_in.value = s.bus; d.ui_in.value = s.ui; s.cyc += 1
     def set_ui(s, k, v): s.ui = s.ui & ~(1 << k) | (v << k)
     def drive(s, k, v):

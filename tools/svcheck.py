@@ -22,6 +22,7 @@ a delay and reads a pin in the very cycle the pin changes.  The chip always
 sees the new level.  Such reads are counted ('races'), and a difference in a
 run that has one is reported as ambiguous rather than as a mismatch.
 """
+import re
 import json, os, subprocess, sys, tempfile, bisect, copy
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -186,6 +187,11 @@ def run_icarus(src, m, stim, keep=None, ext=None, lat=8):
 def check(src, stim, lat=None, keep=None, device=None, rtl=False):
     """Returns a dict: ok, races, mismatch (first difference or None), plus sizes."""
     text = open(src).read()
+    for k, v in (stim.get('params') or {}).items():      # another value for a localparam, for the simulator and the compiler alike
+        text, hits = re.subn(rf'(localparam\s+int\s+{k}\s*=\s*)[^;,]+', rf'\g<1>{v}', text)
+        if hits != 1: raise ValueError(f'{src}: no localparam int {k}')
+    if stim.get('params'):                               # the simulator reads the source from a file: give it the changed one
+        f = tempfile.NamedTemporaryFile('w', suffix='.sv', delete=False); f.write(text); f.close(); src = f.name
     asm, m = mosv.compile_sv(text); p = moasm.Asm(asm)
     c = moasm.chains(p.words); need = max(v[1] for v in c.values()) + 3
     lat = lat or 16

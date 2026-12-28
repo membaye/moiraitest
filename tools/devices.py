@@ -212,7 +212,7 @@ def lin_frames(levels, bit=3125):
                 if len(by) >= 3 and by[0][1] == 0x55:
                     pid = by[1][1]; i = pid & 63; b = lambda k: i >> k & 1
                     par = (b(0) ^ b(1) ^ b(2) ^ b(4)) | ((b(1) ^ b(3) ^ b(4) ^ b(5) ^ 1) << 1)
-                    data = [x for _, x, _ in by[2:-1]]; s = pid
+                    data = [x for _, x, _ in by[2:-1]]; s = pid if i < 60 else 0        # frames 60 and 61: the classic checksum
                     for x in data: s += x; s -= 255 if s > 255 else 0
                     out.append((i, pid >> 6 == par, data, by[-1][1] == s ^ 255))
                 t = n

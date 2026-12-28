@@ -665,7 +665,9 @@ async def four_more_from_systemverilog(dut):
     assert devices.dmx_packets(bit(lv, 0)) == [(6000, 720, slots, True)], devices.dmx_packets(bit(lv, 0))
     lv = await record('lin', [0x23, 3, 0x11, 0x22, 0xf0], 80 * 313, BIT=313)
     assert devices.lin_frames(bit(lv, 0), 313) == [(0x23, True, [0x11, 0x22, 0xf0], True)], devices.lin_frames(bit(lv, 0), 313)
-    lv = await record('lin', [0x3c, 2, 0xff, 0xff], 70 * 313, BIT=313)          # the checksum's carry comes round twice
+    lv = await record('lin', [0x10, 2, 0xff, 0xff], 70 * 313, BIT=313)          # the checksum's carry comes round twice
+    assert devices.lin_frames(bit(lv, 0), 313) == [(0x10, True, [0xff, 0xff], True)], devices.lin_frames(bit(lv, 0), 313)
+    lv = await record('lin', [0x3c, 2, 0xff, 0xff], 70 * 313, BIT=313)          # a diagnostic frame: the identifier is not in the sum
     assert devices.lin_frames(bit(lv, 0), 313) == [(0x3c, True, [0xff, 0xff], True)], devices.lin_frames(bit(lv, 0), 313)
     words = [0x1234, 0xabcd, 0x8001, 0x7ffe, 0x0000, 0xffff]
     lv = await record('i2s', [b for w in words + [0, 0] for b in (w >> 8, w & 255)], 7 * 640)
@@ -733,3 +735,27 @@ async def usb_full_speed_device(dut):
             if os.environ.get('MARGIN') == '2':
                 for k, v in c.margin.items(): dut._log.info(f'  {k}: ' + ' '.join(f'{th}:{pc:x}@{lg}' for th, pc, lg in v[4]))
             c.margin = {}
+
+@cocotb.test()
+async def decoded_by_sigrok(dut):
+    """Fifteen protocols on the chip (tools/zoo.py), each judged by sigrok's decoder for it, which was written by
+    others for logic analysers: UART, MIDI, WS2812, DMX512, LIN, I2S, two infrared codes, Wiegand, DALI, MDIO, a
+    servo, a stepper driver, Morse code and HDMI CEC.  All but the first are compiled from SystemVerilog."""
+    import zoo, sigrok
+    c = Chip(dut); await c.start(lat=16); seen = []
+    only = os.environ.get('ZOO')                                     # ZOO=dali,cec make: just those
+    for e in zoo.ZOO:
+        if only and e['name'] not in only.split(','): continue
+        await c.kill(); await c.wr(2, [0])
+        await c.load_sv(e['prog'][3:], **e.get('params', {}))
+        await c.go(0); await c.clk(60); c.tape = []                 # record from when the program has put its pins at rest
+        await c.clk(e.get('wait', 200)); await c.send(0, e['host']); await c.clk(e['cycles'])
+        tape = c.tape; c.tape = None
+        fl = await c.flags(); assert fl & 0xE0 == 0, f"{e['name']}: flags {fl:02x}"
+        out = sigrok.decode([[x >> k & 1 for x in tape] for k in e['pins']], e['stack'], e['show'], e['rate'])
+        if out is None: continue
+        err = e['judge'](out); assert not err, f"{e['name']}: {err}"
+        seen.append(e['name'])
+    assert only or sigrok.decode([[0, 1]], 'uart:rx=0', 'uart') is None or len(seen) == len(zoo.ZOO)
+    dut._log.info(f"sigrok agreed on {len(seen)} of {len(zoo.ZOO)}: {' '.join(seen)}" if seen else 'sigrok-cli is not installed: nothing was shown to its decoders')
+

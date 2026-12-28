@@ -7,6 +7,7 @@ module dmx ((* pin = 8 *) output logic line);         // uo[0], to an RS-485 dri
   import moirai::*;
   localparam int BIT = 240;                           // 4 us at 60 MHz
   localparam int BREAK = 6000, MAB = 720;             // 100 us low, 12 us high
+  localparam int STOP = 480;                          // two stop bits; more is a pause between slots, which the standard allows
   logic [15:0] n, b;
 
   initial begin
@@ -19,7 +20,7 @@ module dmx ((* pin = 8 *) output logic line);         // uo[0], to an RS-485 dri
         host_get(0, b);
         line = 0; #BIT;
         repeat (8) begin line = b[0]; b = b >> 1; #BIT; end
-        line = 1; #(BIT * 2);
+        line = 1; #STOP;
       end
     end
   end

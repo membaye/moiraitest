@@ -222,7 +222,7 @@ written in Python (an I2C target in `tools/svtest.py`, a 1-Wire device in
 model cycle by cycle; what it did is recorded and replayed to the simulator,
 so one model of the device serves both.
 
-- `tools/svtest.py`: the eleven programs in `sv/` on seventeen stimuli: the autobaud
+- `tools/svtest.py`: the twenty programs in `sv/` on 26 stimuli: the autobaud
   race at four line speeds, the I2C controller writing, reading, being refused
   and timing out against a target that holds the clock, the 1-Wire controller
   reading a device's ROM and finding nobody. All the same, in all

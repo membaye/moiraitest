@@ -7,7 +7,7 @@
 import os, random, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import svcheck, devices
+import svcheck, devices, zoo
 SV = os.path.join(HERE, '..', 'sv')
 RTL = os.path.exists(os.path.join(HERE, '..', 'sim', 'obj', 'sys_tb'))      # sh sim/build.sh: then the RTL runs each program too
 
@@ -83,6 +83,10 @@ def cases():
     yield 'dmx', 'a packet of five slots', dict(cycles=40000, host={'0': [5, 0, 10, 20, 255, 0x55]})
     yield 'lin', 'a frame of three bytes', dict(cycles=290000, host={'0': [0x23, 3, 0x11, 0x22, 0xf0]})
     yield 'i2s', 'four samples', dict(cycles=6000, host={'0': [0x12, 0x34, 0xab, 0xcd, 0x80, 0x01, 0x7f, 0xfe, 0, 0, 0, 0]})
+    # the programs of tools/zoo.py that are new: the same stimulus as on the chip, where sigrok's decoders judge them
+    for e in zoo.ZOO:
+        if e['name'] in ('ir_nec', 'ir_rc5', 'wiegand', 'dali', 'mdio', 'servo', 'stepper', 'morse', 'cec'):
+            yield e['prog'][3:], e['title'][:22], dict(cycles=e['cycles'] + 500, host={'0': e['host']}, params=e.get('params'))
     yield 'i2c', 'the clock held low', dict(cycles=75000, host={'0': [3, 0xa0, 0x55, 0x66]}), I2CTarget([], hang_after=1)
 
 def main():
