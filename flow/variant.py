@@ -17,7 +17,7 @@ V = json.load(open(os.path.join(here, 'variants.json')))
 # What the sweep runs on every push: the settings next to the checked-in 14-thread layout and the builds
 # beside it.  They show how much of its speed is the setting and how much is chance, and whether a change
 # to the RTL has left it room to route.
-NEIGHBOURS = ['d56', 'd60', 'rc25', 'rc45', 'hold05', 'hold15', 't13', 't12', 't16']
+NEIGHBOURS = ['d56', 'd60', 'rc25', 'rc45', 'hold10', 'hold20', 't13', 't12', 't16']
 DEFAULT = NEIGHBOURS
 
 

@@ -790,7 +790,7 @@ with one thing changed:
 |---|---|
 | `rc25`, `rc45` | the assumed wire capacitance at 1.25 and 1.45 times the PDK's instead of 1.35 |
 | `d56`, `d60` | placement density 56 and 60 instead of 58 |
-| `hold05`, `hold15` | hold repair aiming 0.05 or 0.15 ns above the check after the clock tree instead of 0.1 |
+| `hold10`, `hold20` | hold repair aiming 0.1 or 0.2 ns above the check after the clock tree instead of 0.15 |
 | `t13`, `t12`, `t16` | 13, 12 and 16 threads |
 
 By hand only: everything else in `flow/variants.json`, where each entry says

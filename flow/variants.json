@@ -44,7 +44,9 @@
   "ssize": {"note": "synthesis sizes cells (no buffering)", "config": {"SYNTH_SIZING": true}},
   "gaintr10": {"note": "gain, and no output slower than 1.0 ns", "config": {"DESIGN_REPAIR_PRE_PLACEMENT": true, "MAX_TRANSITION_CONSTRAINT": 1.0}},
   "sbufgain": {"note": "sbuf and gain", "config": {"SYNTH_ABC_BUFFERING": true, "DESIGN_REPAIR_PRE_PLACEMENT": true}},
-  "hold15": {"note": "hold repair aiming 0.15 ns above the check after the clock tree and 0.1 ns after global routing (0.1 and 0.05 in the base): how much does a wider hold margin cost with 14 threads?", "config": {"PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}},
+  "hold15": {"note": "hold repair aiming 0.15 ns above the check after the clock tree and 0.1 ns after global routing. Run on 28 December when the base had 0.1 and 0.05: it cost 20,000 um2 and no speed, and has been the base since", "config": {"PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}},
   "cu15": {"note": "clock uncertainty 0.15 ns instead of 0.1 (it counts against setup and hold alike)", "config": {"CLOCK_UNCERTAINTY_CONSTRAINT": 0.15}},
-  "cu20": {"note": "clock uncertainty 0.2 ns", "config": {"CLOCK_UNCERTAINTY_CONSTRAINT": 0.2}}
+  "cu20": {"note": "clock uncertainty 0.2 ns", "config": {"CLOCK_UNCERTAINTY_CONSTRAINT": 0.2}},
+  "hold10": {"note": "hold repair aiming 0.1 ns above the check after the clock tree and 0.05 after global routing, as the base did until 28 December (100.0 / 62.2 / 150.1 MHz, hold +0.079 ns at the fast corner)", "config": {"PL_RESIZER_HOLD_SLACK_MARGIN": 0.1, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05}},
+  "hold20": {"note": "hold repair aiming 0.2 ns above the check after the clock tree and 0.15 after global routing", "config": {"PL_RESIZER_HOLD_SLACK_MARGIN": 0.2, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.15}}
 }
