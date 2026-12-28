@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moirai playground</title>
+<meta name="claude:search" content="An interactive playground for the Moirai protocol-emulator chip. Edit a protocol program in assembly or SystemVerilog, describe what is wired to the pins, and run it on the chip's real RTL compiled to WebAssembly, next to the reference model. It draws a logic-analyser style waveform of every pin, the threads that ran and how late the processor was, with UART, WS2812, baud-rate race and CAN arbitration examples.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* A bench instrument: cool paper, one teal for what the chip does, one rust for what comes from outside.
+   Two columns (what you write | what the chip did), stacked on a narrow screen. */
+:root{--bg:#f2f4f1;--panel:#fff;--ink:#16201f;--muted:#5b6a67;--line:#d3d9d5;--chip:#0a6f77;--ext:#a4521a;--good:#1c7a4c;--warn:#9a5b00;--bad:#b0261f;--grid:#e6eae7;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1514;--panel:#151d1c;--ink:#e2eae7;--muted:#8d9f9b;--line:#293634;--chip:#52c5cd;--ext:#e59c5e;--good:#5cc890;--warn:#e0a84a;--bad:#f0776f;--grid:#1d2826;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1514;--panel:#151d1c;--ink:#e2eae7;--muted:#8d9f9b;--line:#293634;--chip:#52c5cd;--ext:#e59c5e;--good:#5cc890;--warn:#e0a84a;--bad:#f0776f;--grid:#1d2826;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans)}
+h1,h2{text-wrap:balance;margin:0}
+button,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--chip);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding:22px 24px 14px;display:flex;flex-wrap:wrap;gap:10px 28px;align-items:flex-end;border-bottom:1px solid var(--line)}
+.top h1{font:600 24px/1.15 var(--sans);letter-spacing:-.01em}
+.top p{margin:0;color:var(--muted);max-width:68ch}
+.top .name{display:flex;flex-direction:column;gap:6px;flex:1 1 420px}
+.state{font:500 13px var(--mono);padding:5px 10px;border:1px solid var(--line);border-radius:3px;background:var(--panel);white-space:nowrap}
+.state b{font-weight:600}
+.state.busy b{color:var(--warn)} .state.ready b{color:var(--good)} .state.fail b{color:var(--bad)}
+</style>
+<header class="top">
+  <div class="name">
+    <h1>Moirai playground</h1>
+    <p>Write a protocol as threads that set pins and wait. The chip's RTL runs it here in your browser, and the reference model it is tested against runs beside it on the same inputs.</p>
+  </div>
+  <div class="state busy" id="state" role="status"><b>Starting</b> the tools in your browser</div>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(320px,5fr) minmax(0,8fr);gap:0;align-items:start}
+@media (max-width:980px){main{grid-template-columns:minmax(0,1fr)}}
+.col{padding:18px 24px 28px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.col.left{border-right:1px solid var(--line)}
+@media (max-width:980px){.col.left{border-right:0;border-bottom:1px solid var(--line)}}
+label.h,h2{font:600 12px/1.2 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);display:block}
+.field{display:flex;flex-direction:column;gap:6px}
+select{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:7px 9px;width:100%}
+.about{margin:0;color:var(--muted);font-size:14px;max-width:62ch}
+textarea{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:10px 12px;font:13px/1.45 var(--mono);tab-size:8;white-space:pre;overflow:auto;resize:vertical}
+#src{height:340px} #setup{height:190px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:3px;overflow:hidden}
+.seg button{background:var(--panel);border:0;padding:5px 11px;font:500 13px var(--mono);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.run{background:var(--chip);color:#fff;border:0;border-radius:3px;padding:9px 22px;font:600 15px var(--sans);cursor:pointer}
+:root[data-theme="dark"] .run{color:#06201f}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .run{color:#06201f}}
+.run[disabled]{opacity:.45;cursor:default}
+.hint{color:var(--muted);font-size:13px}
+details{border:1px solid var(--line);border-radius:3px;background:var(--panel)}
+details summary{cursor:pointer;padding:8px 12px;font:500 13px var(--mono)}
+details .in{padding:2px 12px 12px;overflow-x:auto}
+details pre{margin:0;font:12.5px/1.5 var(--mono);white-space:pre}
+</style>
+<main>
+<section class="col left" aria-label="Program and setup">
+  <div class="field">
+    <label class="h" for="example">Example</label>
+    <select id="example"></select>
+    <p class="about" id="about"></p>
+  </div>
+  <div class="field">
+    <div class="row" style="justify-content:space-between">
+      <label class="h" for="src">Program</label>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" id="lang-asm" aria-pressed="true">assembly</button><button type="button" id="lang-sv" aria-pressed="false">SystemVerilog</button>
+      </div>
+    </div>
+    <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+  </div>
+  <div class="field">
+    <label class="h" for="setup">What is connected, and for how long</label>
+    <textarea id="setup" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+  </div>
+  <div class="row">
+    <button class="run" id="run" type="button" disabled>Run</button>
+    <span class="hint" id="runhint">The examples are shown as they came out when this page was built. Run works once the tools have started.</span>
+  </div>
+  <details>
+    <summary>The setup lines</summary>
+    <div class="in"><pre id="setuphelp"></pre></div>
+  </details>
+</section>
+
+<style>
+.verdict{display:flex;flex-direction:column;gap:6px}
+.v{display:flex;gap:10px;align-items:baseline;padding:8px 12px;border:1px solid var(--line);border-left-width:4px;border-radius:3px;background:var(--panel);font-size:14px}
+.v .tag{font:600 12px var(--mono);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.v.good{border-left-color:var(--good)} .v.good .tag{color:var(--good)}
+.v.warn{border-left-color:var(--warn)} .v.warn .tag{color:var(--warn)}
+.v.bad{border-left-color:var(--bad)} .v.bad .tag{color:var(--bad)}
+.v.plain{border-left-color:var(--muted)} .v.plain .tag{color:var(--muted)}
+.scope{border:1px solid var(--line);border-radius:3px;background:var(--panel);overflow:hidden}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:7px 10px;border-bottom:1px solid var(--line);font:13px var(--mono)}
+.bar button{background:transparent;border:1px solid var(--line);border-radius:3px;padding:3px 10px;cursor:pointer;font:500 13px var(--mono)}
+.bar .read{margin-left:auto;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#wave{display:block;width:100%;touch-action:pan-y;cursor:crosshair}
+.legend{display:flex;gap:6px 18px;flex-wrap:wrap;padding:7px 10px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.legend i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-right:6px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.box{display:flex;flex-direction:column;gap:6px;min-width:0}
+.log{border:1px solid var(--line);border-radius:3px;background:var(--panel);font:13px/1.55 var(--mono);padding:8px 12px;max-height:190px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+#canlog{white-space:pre}
+table.list{border-collapse:collapse;font:12.5px/1.5 var(--mono)}
+table.list td{padding:0 14px 0 0;white-space:pre;vertical-align:top}
+table.list td:nth-child(-n+2){color:var(--muted);font-variant-numeric:tabular-nums}
+.err{border:1px solid var(--bad);border-left-width:4px;border-radius:3px;background:var(--panel);padding:10px 12px;font:13px/1.5 var(--mono);white-space:pre-wrap}
+</style>
+<section class="col" aria-label="Result">
+  <div class="verdict" id="verdict"></div>
+  <div class="err" id="error" hidden></div>
+  <div class="scope">
+    <div class="bar">
+      <button type="button" id="zin" aria-label="Zoom in">+</button><button type="button" id="zout" aria-label="Zoom out">&minus;</button><button type="button" id="zfit">whole run</button>
+      <span class="read" id="read">drag to move, ctrl + wheel to zoom</span>
+    </div>
+    <canvas id="wave" height="300" tabindex="0" aria-label="Waveform of the pins, the threads and the lag"></canvas>
+    <div class="legend">
+      <span><i style="border-color:var(--chip)"></i>the chip drives</span>
+      <span><i style="border-color:var(--ext)"></i>from outside the chip</span>
+      <span><i style="border-color:var(--muted);border-top-style:dashed"></i>released</span>
+      <span>ticks: a thread ran at that logical time</span>
+      <span id="laglegend">dots: how many cycles after its own time each ran</span>
+    </div>
+  </div>
+  <div class="cols">
+    <div class="box"><h2>Handed to the host</h2><div class="log" id="hostlog"></div></div>
+    <div class="box" id="canbox" hidden><h2>CAN frames found on the wire</h2><div class="log" id="canlog"></div></div>
+  </div>
+  <details id="asmbox" hidden>
+    <summary>What the compiler made of the SystemVerilog</summary>
+    <div class="in"><pre id="asmout"></pre></div>
+  </details>
+  <details>
+    <summary id="listsum">Listing</summary>
+    <div class="in"><table class="list" id="listing"></table></div>
+  </details>
+  <p class="hint" style="max-width:74ch">What runs here: the Verilog of the chip's kernel and its two memories, turned into C++ by Verilator and into WebAssembly by Emscripten, and the project's own assembler, compiler and reference model in Python. The host port over SPI is not part of it: programs are put into the memory directly. One cycle is 16.7 ns at the board's 60 MHz.</p>
+</section>
+</main>
+
+<script id="tools" type="application/json">/*TOOLS*/</script>
+<script id="examples" type="application/json">/*EXAMPLES*/</script>
+<script id="built" type="application/json">/*BUILT*/</script>
+<script>/*RTLJS*/</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const TOOLS = JSON.parse($('tools').textContent), EX = JSON.parse($('examples').textContent), BUILT = JSON.parse($('built').textContent);
+const PYODIDE = new URLSearchParams(location.search).get('pyodide') || 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
+let lang = 'asm', res = null, py = null, rtl = null, view = {x0: 0, ppc: 1}, hover = null;
+
+// ---------------------------------------------------------------- the form
+function setLang(l) { lang = l; $('lang-asm').setAttribute('aria-pressed', l === 'asm'); $('lang-sv').setAttribute('aria-pressed', l === 'sv'); }
+$('lang-asm').onclick = () => setLang('asm'); $('lang-sv').onclick = () => setLang('sv');
+EX.forEach(e => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.title; $('example').appendChild(o); });
+function pick(id, show) {
+  const e = EX.find(x => x.id === id) || EX[0];
+  $('example').value = e.id; $('about').textContent = e.about; $('src').value = e.src; $('setup').value = e.setup; setLang(e.lang);
+  if (show && BUILT[e.id]) showResult(BUILT[e.id], true);
+}
+$('example').onchange = () => pick($('example').value, true);
+$('setuphelp').textContent = TOOLS.help;
+
+// ---------------------------------------------------------------- results
+const fmt = n => n.toLocaleString('en-US');
+function verdictLine(cls, tag, text) { const d = document.createElement('div'); d.className = 'v ' + cls; d.innerHTML = '<span class="tag"></span><span></span>'; d.children[0].textContent = tag; d.children[1].textContent = text; return d; }
+function showResult(r, fit) {
+  const V = $('verdict'); V.textContent = ''; $('error').hidden = true;
+  if (!r.ok) { $('error').hidden = false; $('error').textContent = r.error; return; }
+  res = r;
+  if (r.engine === 'rtl') {
+    const c = r.check;
+    if (c.same && !r.lag.late) V.appendChild(verdictLine('good', 'RTL = model', `The chip's RTL and the reference model did the same thing: every pin in every one of ${fmt(c.cycles)} cycles, and all ${fmt(c.instructions)} instructions in the same order at the same logical times.`));
+    else if (c.same) V.appendChild(verdictLine('warn', 'late', `The late flag went up in cycle ${fmt(r.lag.late_at)}: the program asked for more in one moment than one processor can do. Up to that instruction's own time (${fmt(c.cycles)} cycles) the RTL and the model agree; after it the chip promises nothing.`));
+    else V.appendChild(verdictLine('bad', 'differ', 'The RTL and the reference model differ: ' + c.what));
+    V.appendChild(verdictLine(r.lag.late ? 'warn' : 'plain', 'lag', `The latest pin write ran ${r.lag.write} cycles after its own time; the latency of ${r.lat} hides anything below ${r.lat}. The latest instruction of any kind ran ${r.lag.any} cycles behind; the limit is 31.`));
+  } else {
+    V.appendChild(verdictLine('plain', 'model only', 'This is the reference model alone; the RTL did not start in this browser.'));
+    V.appendChild(verdictLine(r.lag.late ? 'warn' : 'plain', 'lag', `Estimated: the latest pin write ${r.lag.write} cycles after its own time, with a latency of ${r.lat}.` + (r.lag.late ? ' The chip may raise its late flag here.' : '')));
+  }
+  V.appendChild(verdictLine('plain', 'size', `${r.words} instructions of 512. Alone, its longest chain in one instant needs a latency of at least ${r.need}.`));
+  // host log
+  const by = {}; r.put.forEach(([t, ch, v, w]) => { (by[ch] = by[ch] || []).push([t, v, w]); });
+  let s = '';
+  Object.keys(by).sort().forEach(ch => {
+    const items = by[ch];
+    const txt = items.every(x => !x[2] && x[1] >= 32 && x[1] < 127) ? '   "' + items.map(x => String.fromCharCode(x[1])).join('') + '"' : '';
+    s += `channel ${ch}: ` + items.map(x => (x[2] ? '0x' + x[1].toString(16).padStart(4, '0') : '0x' + x[1].toString(16).padStart(2, '0'))).join(' ') + txt + '\n';
+  });
+  if (r.sigs.length) s += 'signals: ' + r.sigs.map(([t, v]) => `sig ${v} at ${t}`).join(', ') + '\n';
+  $('hostlog').textContent = s || 'nothing';
+  $('canbox').hidden = !(r.can.length && r.can.some(f => f.length));
+  $('canlog').textContent = r.can.flat().map(f => `id 0x${f[0].toString(16).toUpperCase()}  data ${f[1].map(b => b.toString(16).padStart(2, '0')).join(' ') || '(none)'}  CRC ${f[2] ? 'right' : 'WRONG'}  ${f[3] ? 'acknowledged' : 'not acknowledged'}`).join('\n');
+  $('asmbox').hidden = !r.asm; $('asmout').textContent = r.asm || '';
+  const L = $('listing'); L.textContent = '';
+  r.listing.forEach(([pc, w, raw]) => { const tr = L.insertRow(); [pc.toString(16).padStart(3, '0'), w, raw].forEach(x => tr.insertCell().textContent = x); });
+  $('listsum').textContent = `Listing: ${r.words} instructions`;
+  $('laglegend').hidden = r.engine !== 'rtl';
+  layout(); if (fit) fitView(); draw();
+}
+
+// ---------------------------------------------------------------- the waveform
+const cv = $('wave'), cx = cv.getContext('2d');
+const GUT = 132, AX = 22, RH = 30, TH = 16, LAGH = 58, PAD = 8;
+let rowsY = [], H = 300, Wd = 600;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function layout() {
+  if (!res) return;
+  let y = AX; rowsY = [];
+  res.rows.forEach(r => { rowsY.push({kind: 'pin', r, y, h: RH}); y += RH + (r.kind === 'io' ? 6 : 0) + PAD; });
+  y += 4;
+  res.threads.forEach(t => { rowsY.push({kind: 'thr', t, y, h: TH}); y += TH + 3; });
+  if (res.engine === 'rtl') { y += 8; rowsY.push({kind: 'lag', y, h: LAGH}); y += LAGH + 6; }
+  H = y + 6;
+  const dpr = window.devicePixelRatio || 1; Wd = cv.clientWidth || 600;
+  cv.width = Math.round(Wd * dpr); cv.height = Math.round(H * dpr); cv.style.height = H + 'px'; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function fitView(all) { if (!res) return; const v = !all && res.view; view.ppc = (Wd - GUT - 8) / (v ? Math.max(8, v[1] - v[0]) : res.n); view.x0 = v ? v[0] : 0; }
+function clamp() { if (!res) return; const span = (Wd - GUT) / view.ppc; view.ppc = Math.max((Wd - GUT - 8) / res.n, Math.min(view.ppc, 24)); view.x0 = Math.max(0, Math.min(view.x0, Math.max(0, res.n - (Wd - GUT - 8) / view.ppc))); }
+const X = c => GUT + (c - view.x0) * view.ppc;
+function first(a, c) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m][0] <= c) lo = m + 1; else hi = m; } return Math.max(0, lo - 1); }
+function at(a, c) { return a.length ? a[first(a, c)][1] : 0; }
+function trace(a, y, h, colour, map) {            // a: [[cycle, level]], map(level) -> 0 low, 1 high
+  const c0 = Math.floor(view.x0), c1 = Math.ceil(view.x0 + (Wd - GUT) / view.ppc), n = res.n;
+  cx.strokeStyle = colour; cx.lineWidth = 1.6; cx.beginPath();
+  let i = first(a, c0), px = GUT, lv = map(a[i][1]); cx.moveTo(px, lv ? y : y + h);
+  for (i++; i < a.length && a[i][0] <= c1; i++) { const x = Math.max(GUT, X(a[i][0])); cx.lineTo(x, lv ? y : y + h); lv = map(a[i][1]); cx.lineTo(x, lv ? y : y + h); }
+  cx.lineTo(Math.min(Wd, X(n)), lv ? y : y + h); cx.stroke();
+}
+function spans(a, fn) {                           // every stretch [from, to) of one value that is in view
+  const c0 = Math.floor(view.x0), c1 = Math.ceil(view.x0 + (Wd - GUT) / view.ppc);
+  for (let i = first(a, c0); i < a.length && a[i][0] <= c1; i++) fn(Math.max(a[i][0], c0), Math.min(i + 1 < a.length ? a[i + 1][0] : res.n, c1), a[i][1]);
+}
+function draw() {
+  if (!res) return; clamp();
+  const ink = css('--ink'), muted = css('--muted'), line = css('--line'), grid = css('--grid'), chip = css('--chip'), ext = css('--ext'), warn = css('--warn');
+  cx.clearRect(0, 0, Wd, H); cx.font = '12px ' + css('--mono'); cx.textBaseline = 'middle';
+  // time axis
+  const span = (Wd - GUT) / view.ppc; let step = 1; for (const s of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000]) { step = s; if (s * view.ppc >= 70) break; }
+  cx.fillStyle = muted; cx.strokeStyle = grid; cx.lineWidth = 1; cx.textAlign = 'left';
+  for (let c = Math.ceil(view.x0 / step) * step; c <= view.x0 + span; c += step) { const x = Math.round(X(c)) + .5; cx.beginPath(); cx.moveTo(x, AX - 4); cx.lineTo(x, H); cx.stroke(); cx.fillText(fmt(c), x + 3, AX / 2); }
+  cx.save(); cx.beginPath(); cx.rect(GUT, 0, Wd - GUT, H); cx.clip();
+  rowsY.forEach(R => {
+    if (R.kind === 'pin') {
+      const r = R.r, y = R.y + 4, h = R.h - 8;
+      if (r.kind === 'drv') {
+        spans(r.lv, (a, b, v) => { cx.strokeStyle = v ? chip : muted; cx.lineWidth = v ? 2 : 1; cx.setLineDash(v ? [] : [3, 3]); cx.beginPath(); const yy = v === 1 ? y + h : y; cx.moveTo(Math.max(GUT, X(a)), yy); cx.lineTo(X(b), yy); cx.stroke(); cx.setLineDash([]); });
+      } else {
+        trace(r.lv, y, h, r.kind === 'out' ? chip : r.kind === 'in' ? ext : ink, v => v);
+        if (r.dr) spans(r.dr, (a, b, v) => { if (v) { cx.fillStyle = chip; cx.fillRect(Math.max(GUT, X(a)), R.y + R.h + 1, Math.max(1, X(b) - Math.max(GUT, X(a))), v === 1 ? 4 : 2); } });
+      }
+    } else if (R.kind === 'thr') {
+      cx.strokeStyle = ink; cx.lineWidth = 1; cx.beginPath();
+      const a = R.t.at; for (let i = first(a, Math.floor(view.x0)); i < a.length && a[i][0] <= view.x0 + span; i++) { const x = Math.round(X(a[i][0])) + .5; if (x >= GUT) { cx.moveTo(x, R.y + 2); cx.lineTo(x, R.y + R.h - 2); } }
+      cx.stroke(); cx.strokeStyle = grid; cx.beginPath(); cx.moveTo(GUT, R.y + R.h + 1.5); cx.lineTo(Wd, R.y + R.h + 1.5); cx.stroke();
+    } else {
+      const y0 = R.y + R.h, k = R.h / 32, yl = y0 - res.lat * k;
+      cx.strokeStyle = grid; cx.beginPath(); cx.moveTo(GUT, y0 + .5); cx.lineTo(Wd, y0 + .5); cx.moveTo(GUT, y0 - 31 * k + .5); cx.lineTo(Wd, y0 - 31 * k + .5); cx.stroke();
+      cx.strokeStyle = warn; cx.setLineDash([4, 3]); cx.beginPath(); cx.moveTo(GUT, yl); cx.lineTo(Wd, yl); cx.stroke(); cx.setLineDash([]);
+      cx.fillStyle = chip;
+      res.threads.forEach(t => { const a = t.at; for (let i = first(a, Math.floor(view.x0)); i < a.length && a[i][0] <= view.x0 + span; i++) if (a[i][2] >= 0) cx.fillRect(X(a[i][0]) - 1, y0 - Math.min(31, a[i][2]) * k - 1, 2.4, 2.4); });
+    }
+  });
+  if (hover !== null) { const x = Math.round(X(hover)) + .5; cx.strokeStyle = ink; cx.globalAlpha = .55; cx.beginPath(); cx.moveTo(x, AX - 4); cx.lineTo(x, H); cx.stroke(); cx.globalAlpha = 1; }
+  cx.restore();
+  // names
+  cx.fillStyle = css('--panel'); cx.fillRect(0, AX - 4, GUT - 1, H); cx.strokeStyle = line; cx.beginPath(); cx.moveTo(GUT - .5, 0); cx.lineTo(GUT - .5, H); cx.stroke();
+  cx.textAlign = 'left';
+  rowsY.forEach(R => {
+    if (R.kind === 'pin') { cx.fillStyle = ink; cx.font = '600 13px ' + css('--mono'); cx.fillText(R.r.name, 10, R.y + R.h / 2 - 5); cx.fillStyle = muted; cx.font = '11px ' + css('--mono'); cx.fillText(R.r.kind === 'drv' ? R.r.pin.split(',')[0] + ' drive' : R.r.pin, 10, R.y + R.h / 2 + 9); }
+    else if (R.kind === 'thr') { cx.fillStyle = muted; cx.font = '11.5px ' + css('--mono'); cx.fillText('thread ' + R.t.id, 10, R.y + R.h / 2); }
+    else { cx.fillStyle = muted; cx.font = '11.5px ' + css('--mono'); cx.fillText('lag, cycles', 10, R.y + 10); cx.fillStyle = warn; cx.fillText('latency ' + res.lat, 10, R.y + R.h - res.lat * R.h / 32); }
+  });
+}
+function readout(c) {
+  if (!res) return; let s = `cycle ${fmt(c)}  (${(c / 60).toFixed(2)} µs)`;
+  res.rows.forEach(r => { const v = at(r.lv, c); s += `   ${r.name}=${r.kind === 'drv' ? ['released', 'low', 'high'][v] : v}`; });
+  let best = null; res.threads.forEach(t => { const a = t.at, i = first(a, c); if (a.length && a[i][0] <= c && c - a[i][0] <= Math.max(2, 4 / view.ppc) && (!best || a[i][0] > best[1][0])) best = [t.id, a[i]]; });
+  if (best) s += `   thread ${best[0]} at ${best[1][1]}` + (best[1][2] >= 0 ? `, ${best[1][2]} cycles behind` : '');
+  $('read').textContent = s;
+}
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = {x: e.clientX, x0: view.x0}; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => {
+  const b = cv.getBoundingClientRect(), px = e.clientX - b.left;
+  if (drag) { view.x0 = drag.x0 - (e.clientX - drag.x) / view.ppc; }
+  hover = px >= GUT && res ? Math.max(0, Math.min(res.n - 1, Math.floor(view.x0 + (px - GUT) / view.ppc))) : null;
+  if (hover !== null) readout(hover); draw();
+});
+cv.addEventListener('pointerup', () => { drag = null; }); cv.addEventListener('pointerleave', () => { if (!drag) { hover = null; draw(); } });
+function zoom(f, px) { if (!res) return; const c = view.x0 + ((px ?? (GUT + (Wd - GUT) / 2)) - GUT) / view.ppc; view.ppc *= f; clamp(); view.x0 = c - ((px ?? (GUT + (Wd - GUT) / 2)) - GUT) / view.ppc; draw(); }
+cv.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); const b = cv.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.25 : .8, e.clientX - b.left); } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); view.x0 += e.deltaX / view.ppc; draw(); } }, {passive: false});
+cv.addEventListener('keydown', e => { const k = e.key; if (k === 'ArrowLeft' || k === 'ArrowRight') { view.x0 += (k === 'ArrowLeft' ? -1 : 1) * 60 / view.ppc; draw(); e.preventDefault(); } else if (k === '+' || k === '=') zoom(1.5); else if (k === '-') zoom(1 / 1.5); });
+$('zin').onclick = () => zoom(2); $('zout').onclick = () => zoom(.5); $('zfit').onclick = () => { fitView(true); draw(); };
+addEventListener('resize', () => { layout(); draw(); });
+if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+new MutationObserver(draw).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+
+// ---------------------------------------------------------------- the tools
+function setState(cls, strong, rest) { const s = $('state'); s.className = 'state ' + cls; s.innerHTML = '<b></b> '; s.firstChild.textContent = strong; s.appendChild(document.createTextNode(rest)); }
+async function boot() {
+  try {
+    if (typeof MoiraiRTL === 'function') {
+      try { const m = await MoiraiRTL(); m.events_json = () => { const ev = [], k = m._pg_nev(); for (let i = 0; i < k; i++) ev.push([m._pg_ev(i, 0) >>> 0, m._pg_ev(i, 1) >>> 0]); return JSON.stringify({ev, late: m._pg_late(), over: m._pg_over(), lagw: m._pg_lag(0), laga: m._pg_lag(1)}); }; m.step = p => m._pg_step(p) >>> 0; rtl = m; }
+      catch (e) { rtl = null; }
+    }
+    await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = PYODIDE + 'pyodide.js'; s.onload = ok; s.onerror = () => bad(new Error('the Python runtime could not be loaded from ' + PYODIDE)); document.head.appendChild(s); });
+    py = await loadPyodide({indexURL: PYODIDE});
+    py.FS.mkdirTree('/moirai');
+    for (const [name, text] of Object.entries(TOOLS.files)) py.FS.writeFile('/moirai/' + name, text);
+    py.runPython(`
+import sys, json
+sys.path.insert(0, '/moirai')
+import engine
+class JsRtl:
+    def __init__(s, m): s.m = m; s.reset = m._pg_reset; s.word = m._pg_word; s.mem = m._pg_mem; s.spawn = m._pg_spawn; s.host = m._pg_host; s._step = m.step
+    def step(s, pads): return int(s._step(pads))
+    def events(s): return json.loads(s.m.events_json())
+def pg_run(src, lang, setup, m):
+    return engine.run_json(src, lang, setup, JsRtl(m) if m is not None else None)
+`);
+    setState('ready', 'Ready', rtl ? ': RTL and reference model' : ': reference model only'); $('run').disabled = false;
+    $('runhint').textContent = 'Change the program or the setup and run it again.';
+  } catch (e) { setState('fail', 'Not started', ': ' + e.message); $('runhint').textContent = 'The examples above still show what the chip did when this page was built.'; }
+}
+$('run').onclick = () => {
+  if (!py) return; $('run').disabled = true; setState('busy', 'Running', '');
+  setTimeout(() => {
+    let r; try { r = JSON.parse(py.globals.get('pg_run')($('src').value, lang, $('setup').value, rtl || undefined)); } catch (e) { r = {ok: false, error: String(e.message || e).split('\n').slice(-3).join('\n')}; }
+    showResult(r, true); $('run').disabled = false; setState('ready', 'Ready', rtl ? ': RTL and reference model' : ': reference model only');
+    window.lastRun = r;
+  }, 30);
+};
+pick(EX[0].id, true);
+boot();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

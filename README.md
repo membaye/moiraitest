@@ -19,6 +19,12 @@ shift:  pop  r0, 0, try
         jmp  shift
 ```
 
+## Try it in a browser
+
+[`docs/playground/index.html`](docs/playground/index.html) is one page with the chip's RTL in it, compiled to WebAssembly (Verilator, then Emscripten), and the project's assembler, compiler and reference model. Write a program, say what is wired to the pins, press Run: it draws every pin in every cycle, the threads that ran and how many cycles late the single processor served each, and it runs the reference model on what the RTL saw and says whether the two agree. Four examples are loaded: the UART, an LED string written in SystemVerilog, four threads racing to find a baud rate, and two CAN nodes on one chip that start a frame in the same cycle.
+
+GitHub shows an HTML file as text. To use the page, download it and open it, or view it through [htmlpreview](https://htmlpreview.github.io/?https://github.com/membaye/moiraitest/blob/main/docs/playground/index.html). `python3 tools/playground/build.py` builds it again from the sources.
+
 ## The idea
 
 Most programmable I/O engines get exact timing by giving every thread its own hardware or its own fixed slot. Moirai's 16 threads share one issue slot and still have exact timing, because time is part of the program, not a side effect of running it.
