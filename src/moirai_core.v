@@ -574,16 +574,21 @@ module moirai_core #(
   // If that decided which flip-flops to enable, it would have a load for every bit of every thread and
   // register.  So it only chooses, once per bit, between the new value and the one already there; which
   // thread and which register take the result is decided by registers (xth, ir), early.
+  //
+  // A thread's state is written back after every instruction that takes effect, whether the thread is then
+  // put away or runs on.  While it runs on it is in X or D, where nobody reads what is saved, and what is
+  // saved is right again by the time it is put away.  So of all its state only the status has to wait for
+  // the latest signal of the cycle, the decision to run on.
   wire        save  = fx & ~runs;                     // the thread in X is put away
   wire [2:0]  st_n  = pop_wait ? S_POP : ended ? S_FREE : at_once ? S_READY :
                       is_t ? S_TIMER : is_w ? S_PIN : S_JOIN;
-  wire [8:0]  pc_w  = save ? (pop_wait ? xpc : npc) : pc[xth];
-  wire [15:0] tm_w  = save ? (pop_wait ? xt : nt)   : tm[xth];
-  wire [4:0]  cnt_w = save ? nn  : cnt[xth];
-  wire        tf_w  = save ? nfl : tf[xth];
-  wire [1:0]  fr_w  = save ? nf  : fr[xth];
-  wire [2:0]  wm_w  = save ? am  : wm[xth];
-  wire [4:0]  wp_w  = save ? (pop_wait ? {3'd0, ch} : wpin) : wp[xth];
+  wire [8:0]  pc_w  = fx ? (pop_wait ? xpc : npc) : pc[xth];
+  wire [15:0] tm_w  = fx ? (pop_wait ? xt : nt)   : tm[xth];
+  wire [4:0]  cnt_w = fx ? nn  : cnt[xth];
+  wire        tf_w  = fx ? nfl : tf[xth];
+  wire [1:0]  fr_w  = fx ? nf  : fr[xth];
+  wire [2:0]  wm_w  = fx ? am  : wm[xth];
+  wire [4:0]  wp_w  = fx ? (pop_wait ? {3'd0, ch} : wpin) : wp[xth];
   wire [2:0]  st_w  = save ? st_n : st[xth];
   // A register: wa is ra unless the instruction is ldi, and an ldi always takes effect.
   wire [15:0] rf_w  = we ? wd : va;
@@ -717,7 +722,7 @@ module moirai_core #(
           end else ev_spin <= 1'b1;
         end
 
-        // save, or keep running (see "write-back" above: what is written is the old value unless `save`)
+        // the thread's state (see "write-back" above)
         pc[xth]  <= pc_w;  tm[xth] <= tm_w;
         cnt[xth] <= cnt_w; tf[xth] <= tf_w; fr[xth] <= fr_w;
         wm[xth]  <= wm_w;  wp[xth] <= wp_w;

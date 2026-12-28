@@ -9,7 +9,7 @@ Yices solver, so each holds for runs of any length, not up to a bound. CI runs t
 (`.github/workflows/formal.yaml`). To run them yourself, with the OSS CAD Suite on the path:
 
     sh formal/run.sh             # every proof, one line each
-    python3 formal/planted.py    # break the chip 135 ways; every proof must stop passing
+    python3 formal/planted.py    # break the chip 136 ways; every proof must stop passing
 
 ## What is proved
 
@@ -94,7 +94,7 @@ task fail.
 
 ## How the proofs were tested
 
-A proof can pass because the property is weaker than it reads. `formal/planted.py` plants 135 faults in
+A proof can pass because the property is weaker than it reads. `formal/planted.py` plants 136 faults in
 the RTL, one at a time, and runs the proof that should object. All are caught.
 
 - Twenty-five in the kernel: the last writer wins in the schedule, a tie in the pick goes to the higher id,
