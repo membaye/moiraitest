@@ -6,6 +6,26 @@ past     prove nt16 g_past
 future   prove nt16 g_future
 late     prove nt16 g_late
 sync     prove nt16 g_sync
+isa_pin   prove nt16 g_isa0
+isa_out   prove nt16 g_isa1
+isa_in    prove nt16 g_isa2
+isa_br    prove nt16 g_isa3
+isa_alu   prove nt16 g_isa4
+isa_ldi   prove nt16 g_isa5
+isa_spin  prove nt16 g_isa6
+isa_cut   prove nt16 g_isa7
+isa_fifo  prove nt16 g_isa8
+isa_setn  prove nt16 g_isa9
+isa_sys   prove nt16 g_isa10
+isa_outc  prove nt16 g_isa11
+isa_inc   prove nt16 g_isa12
+isa_outs  prove nt16 g_isa13
+isa_wio   prove nt16 g_isa14
+isa_misc  prove nt16 g_isa15
+isa_rest prove nt16 g_isarest
+wait     prove nt16 g_wait
+pipe     prove nt16 g_pipe
+family6  prove nt6  g_family
 cover    cov   nt16 g_cover
 synccov  cov   nt16 g_sync
 
@@ -24,11 +44,36 @@ g_past:   read_verilog -formal -D FORMAL -D F_PAST moirai_core.v
 g_late:   read_verilog -formal -D FORMAL -D F_LATE moirai_core.v
 g_future: read_verilog -formal -D FORMAL -D F_FUTURE moirai_core.v
 g_sync:   read_verilog -formal -D FORMAL -D F_SYNC moirai_core.v
+g_isa0: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd0 moirai_core.v
+g_isa1: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd1 moirai_core.v
+g_isa2: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd2 moirai_core.v
+g_isa3: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd3 moirai_core.v
+g_isa4: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd4 moirai_core.v
+g_isa5: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd5 moirai_core.v
+g_isa6: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd6 moirai_core.v
+g_isa7: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd7 moirai_core.v
+g_isa8: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd8 moirai_core.v
+g_isa9: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd9 moirai_core.v
+g_isa10: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd10 moirai_core.v
+g_isa11: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd11 moirai_core.v
+g_isa12: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd12 moirai_core.v
+g_isa13: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd13 moirai_core.v
+g_isa14: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd14 moirai_core.v
+g_isa15: read_verilog -formal -D FORMAL -D F_ISA -D F_OP=4'd15 moirai_core.v
+g_isarest: read_verilog -formal -D FORMAL -D F_ISA moirai_core.v
+g_wait:   read_verilog -formal -D FORMAL -D F_WAIT moirai_core.v
+g_pipe:   read_verilog -formal -D FORMAL -D F_PIPE moirai_core.v
+g_family: read_verilog -formal -D FORMAL -D F_FAMILY moirai_core.v
 g_cover:  read_verilog -formal -D FORMAL -D F_PAST -D F_FUTURE -D F_COVER moirai_core.v
 nt12: chparam -set NT 12 moirai_core
 nt9:  chparam -set NT 9 moirai_core
+nt6:  chparam -set NT 6 moirai_core
 prep -top moirai_core
 
 [files]
 ../src/moirai_core.v
 core_props.vh
+isa_props.vh
+pipe_props.vh
+wait_props.vh
+family_props.vh

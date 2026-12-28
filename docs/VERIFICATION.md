@@ -136,6 +136,6 @@ Every model the tests compare the chip with was written here, from the same read
 
 - Gate-level tests run at zero delay: timing is checked by static analysis only, and at the slow corner the layout does not make 60 MHz (docs/LAYOUT.md).
 - Nothing has run on an FPGA or against real parts.
-- The proofs in [formal/](../formal/README.md) cover the order rule, the history, the schedule, the late flag and the FIFOs, for every program. They do not yet cover the instruction semantics, the pipeline's squash and retry, the trace and data memory port or the host port.
+- The proofs in [formal/](../formal/README.md) cover, for every program: the order rule, the history, the schedule, the late flag, the FIFOs, every instruction's effect against a second writing of the instruction set, where a wait resumes, and the pipeline (each instruction is the word at its thread's pc and finds the thread's state as the last one left it). They do not cover: the family rules for sixteen threads (proved for six), the trace and data memory, the host port, and that picks and pipeline together give the model's schedule from end to end. Lockstep covers those.
 - Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), and the compiler's checker measures it for a given run (section 7), but nothing proves a program free of it for every input, and the hand-written programs are checked only by the late flag in their tests.
 - The host port is tested at one SCK rate and phase.

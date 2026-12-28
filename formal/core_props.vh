@@ -192,3 +192,19 @@
     cover (ev_late);
   end
 `endif
+
+`ifdef F_ISA
+`include "isa_props.vh"
+`endif
+
+`ifdef F_PIPE
+`include "pipe_props.vh"
+`endif
+
+`ifdef F_FAMILY
+`include "family_props.vh"
+`endif
+
+`ifdef F_WAIT
+`include "wait_props.vh"
+`endif

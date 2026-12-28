@@ -64,6 +64,107 @@ FAULTS = [
      "if (push & ~full) begin", "if (push) begin", 'fifo.sby', 'prove'),
     ('fifo: pop moves the write pointer', 'moirai_fifo.v',
      "if (pop & ne) rp <= rp + 1'b1;", "if (pop & ne) begin rp <= rp + 1'b1; wp <= wp + 1'b1; end", 'fifo.sby', 'prove'),
+    # ---- the instruction set (isa_pin .. isa_misc, one proof for each opcode, and isa_rest)
+    ('isa: sub adds', 'moirai_core.v',
+     "wire [15:0] addsub = (ir[17:14] == 4'd1) ? va + src : va - src;", "wire [15:0] addsub = va + src;", 'core.sby', 'isa_alu'),
+    ('isa: shr looks at three bits of the count', 'moirai_core.v',
+     "4'd7: wd = va >> src[3:0];", "4'd7: wd = va >> src[2:0];", 'core.sby', 'isa_alu'),
+    ('isa: par is the parity of the OR', 'moirai_core.v',
+     "4'd15: nfl = ^(va & src);", "4'd15: nfl = ^(va | src);", 'core.sby', 'isa_alu'),
+    ('isa: tlt is less or equal', 'moirai_core.v',
+     "4'd10: nfl = (va < src);", "4'd10: nfl = (va <= src);", 'core.sby', 'isa_alu'),
+    ('isa: g registers are the frame\'s own', 'moirai_core.v',
+     "rmap = r[3] ? {2'b00, r[2:0]} : {f, r[2:0]};", "rmap = {f, r[2:0]};", 'core.sby', 'isa_alu'),
+    ('isa: NRZI changes the line for a 1', 'moirai_core.v',
+     "wire        o_lvl = ir[2] ? (line[xf] ^ ~o_bit) : o_bit;", "wire        o_lvl = ir[2] ? (line[xf] ^ o_bit) : o_bit;", 'core.sby', 'isa_out'),
+    ('isa: out shifts although told to hold', 'moirai_core.v',
+     "O_OUT: begin we = ~ir[4];", "O_OUT: begin we = 1'b1;", 'core.sby', 'isa_out'),
+    ('isa: the CRC is fed the bit after inversion', 'moirai_core.v',
+     "wire        c_in  = (is_in ? i_bit : o_raw) ^ cb;", "wire        c_in  = (is_in ? i_bit : o_bit) ^ cb;", 'core.sby', 'isa_out'),
+    ('isa: pair drives both lines the same way', 'moirai_core.v',
+     "if (ir[3] && pb == k[4:0]) c2 = o_lvl ? 2'd3 : 2'd2;", "if (ir[3] && pb == k[4:0]) c2 = o_lvl ? 2'd2 : 2'd3;", 'core.sby', 'isa_out'),
+    ('isa: in, least significant first, enters one place low', 'moirai_core.v',
+     "wd = ir[6] ? {va[14:0], i_bit} : {i_bit, va[15:1]}; end", "wd = ir[6] ? {va[14:0], i_bit} : {1'b0, i_bit, va[14:1]}; end", 'core.sby', 'isa_in'),
+    ('isa: the run monitor stops at six', 'moirai_core.v',
+     "(run[xf] == 3'd7) ? 3'd7 : run[xf] + 3'd1;", "(run[xf] >= 3'd6) ? 3'd6 : run[xf] + 3'd1;", 'core.sby', 'isa_in'),
+    ('isa: djnz loops once more', 'moirai_core.v',
+     "4'd4:  taken = (va != 16'd1);", "4'd4:  taken = (va != 16'd0);", 'core.sby', 'isa_br'),
+    ('isa: call saves its own address', 'moirai_core.v',
+     "wd = (cond == 4'd4) ? va - 16'd1 : {7'd0, pcp1};", "wd = (cond == 4'd4) ? va - 16'd1 : {7'd0, xpc};", 'core.sby', 'isa_br'),
+    ('isa: loop3 goes back two', 'moirai_core.v',
+     "(lb == 2'd1) ? 9'd0 : (lb == 2'd2) ? 9'd1 : 9'd3;\n  wire [8:0] pcp1", "(lb == 2'd1) ? 9'd0 : (lb == 2'd2) ? 9'd1 : 9'd2;\n  wire [8:0] pcp1", 'core.sby', 'isa_pin'),
+    ('isa: the second pin of a pin instruction takes the first one\'s level', 'moirai_core.v',
+     "if (pb == k[4:0]) c2 = 2'd3 - ir[13:12];", "if (pb == k[4:0]) c2 = 2'd3 - ir[6:5];", 'core.sby', 'isa_pin'),
+    ('isa: setn from a register takes four bits', 'moirai_core.v',
+     "(ir[5] ? va[4:0] : ir[4:0]) - 5'd1", "(ir[5] ? {1'b0, va[3:0]} : ir[4:0]) - 5'd1", 'core.sby', 'isa_setn'),
+    ('isa: crc1 sets all 32 bits whatever the width', 'moirai_core.v',
+     "wire [31:0] cmask = pol | (~pol + 32'd1);", "wire [31:0] cmask = 32'hffffffff;", 'core.sby', 'isa_sys'),
+    ('isa: the frame instruction is read as pinx', 'moirai_core.v',
+     "wire [1:0] nf = (op == O_SYS & ir[17:14] == 4'd6) ? ir[1:0] : xf;", "wire [1:0] nf = (op == O_SYS & ir[17:14] == 4'd5) ? ir[1:0] : xf;", 'core.sby', 'isa_sys'),
+    ('isa: outc shifts the CRC although told to hold', 'moirai_core.v',
+     "if (op == O_OUTC | op == O_INC) begin if (!ir[4]) crc[xf] <= csh; end", "if (op == O_OUTC | op == O_INC) begin crc[xf] <= csh; end", 'core.sby', 'isa_outc'),
+    ('isa: inc forgets an earlier mismatch', 'moirai_core.v',
+     "O_INC: nfl = xfl | (i_bit != cb);", "O_INC: nfl = (i_bit != cb);", 'core.sby', 'isa_inc'),
+    ('isa: outs repeats the last bit', 'moirai_core.v',
+     "(op == O_OUTS) ? ~lastb[xf]", "(op == O_OUTS) ? lastb[xf]", 'core.sby', 'isa_outs'),
+    ('isa: wide out drives the levels the wrong way round', 'moirai_core.v',
+     "c1 = ir[1] ? 2'd1 : wgrp[d[3:0]] ? 2'd2 : 2'd3;", "c1 = ir[1] ? 2'd1 : wgrp[d[3:0]] ? 2'd3 : 2'd2;", 'core.sby', 'isa_wio'),
+    ('isa: wide in of four pins, most significant first, keeps the wrong bits', 'moirai_core.v',
+     "wi_next = {va[11:0], win[3:0]}; end", "wi_next = {va[12:1], win[3:0]}; end", 'core.sby', 'isa_wio'),
+    ('isa: pop fills one half of the register', 'moirai_core.v',
+     "O_FIFO: begin we = is_pop & pop_ok; wd = {txd, txd}; end", "O_FIFO: begin we = is_pop & pop_ok; wd = {8'd0, txd}; end", 'core.sby', 'isa_fifo'),
+    ('isa: push sends the other byte', 'moirai_core.v',
+     "{8'd0, ir[16] ? va[15:8] : va[7:0]}", "{8'd0, ir[16] ? va[7:0] : va[15:8]}", 'core.sby', 'isa_fifo'),
+    ('isa: a pop that only tries reports the opposite', 'moirai_core.v',
+     "O_FIFO: if (ir[8] & is_pop) nfl = pop_ok;", "O_FIFO: if (ir[8] & is_pop) nfl = ~pop_ok;", 'core.sby', 'isa_fifo'),
+    ('isa: tget does not step the pointer', 'moirai_core.v',
+     "if (is_tget | is_tput) mp[xf] <= mp[xf] + 1'b1;", "if (is_tput) mp[xf] <= mp[xf] + 1'b1;", 'core.sby', 'isa_misc'),
+    ('isa: seek moves frame 0\'s pointer', 'moirai_core.v',
+     "if (is_seek)           mp[xf] <= va[MW-1:0];", "if (is_seek)           mp[2'd0] <= va[MW-1:0];", 'core.sby', 'isa_misc'),
+    ('isa: a quarter of the register delay is an eighth', 'moirai_core.v',
+     "(aa[5:4] == 2'd2) ? {2'b0, vb[15:2]} : vb + {1'b0, vb[15:1]};", "(aa[5:4] == 2'd2) ? {3'b0, vb[15:3]} : vb + {1'b0, vb[15:1]};", 'core.sby', 'isa_misc'),
+    ('isa: an instruction that is fetched again writes its register all the same', 'moirai_core.v',
+     "we = we & fx;", "we = we & xv;", 'core.sby', 'isa_rest'),
+    ('isa: ldi counts as a delay of what its top bits say', 'moirai_core.v',
+     "wire [6:0]  aa  = (op == O_LDI) ? 7'd0  : ir[24:18];", "wire [6:0]  aa  = ir[24:18];", 'core.sby', 'isa_ldi'),
+    ('isa: spin leaves the flag alone', 'moirai_core.v',
+     "O_SPIN: nfl = any_free;", "O_SPIN: nfl = xfl;", 'core.sby', 'isa_spin'),
+    ('isa: cut with a label goes on to the next word', 'moirai_core.v',
+     "(br_t | cut_j) ? ir[8:0] : pcp1;", "br_t ? ir[8:0] : pcp1;", 'core.sby', 'isa_cut'),
+    # ---- the pipeline (pipe) and families (family6)
+    ('pipe: a thread runs on with a word from the wrong address', 'moirai_core.v',
+     "wire wrong  = runs & ~(dv & (dth == xth) & (dpc == npc));", "wire wrong  = runs & ~(dv & (dth == xth));", 'core.sby', 'pipe'),
+    ('pipe: a word fetched for a thread that then did not run on is executed', 'moirai_core.v',
+     "wire        go  = dv & ~wrong & ~redo & ~drop;", "wire        go  = dv & ~wrong & ~redo;", 'core.sby', 'pipe'),
+    ('pipe: a thread entering X gets the flag of the thread before it', 'moirai_core.v',
+     "xt <= tm[dth]; xn <= cnt[dth]; xfl <= tf[dth]; xf <= fr[dth];", "xt <= tm[dth]; xn <= cnt[dth]; xfl <= tf[xth]; xf <= fr[dth];", 'core.sby', 'pipe'),
+    ('pipe: a thread that runs on keeps its old loop counter', 'moirai_core.v',
+     "xn <= nn; xfl <= nfl; xf <= nf;\n        if (step_ok) xt <= nt;", "xfl <= nfl; xf <= nf;\n        if (step_ok) xt <= nt;", 'core.sby', 'pipe'),
+    ('pipe: a pop that waits moves on to the next word', 'moirai_core.v',
+     "pc[xth]  <= pop_wait ? xpc : npc;", "pc[xth]  <= npc;", 'core.sby', 'pipe'),
+    ('pipe: D forgets which address it read', 'moirai_core.v',
+     "else if (follow) begin dth <= dth;  dpc <= q_next;   dnew <= 1'b0; end", "else if (follow) begin dth <= dth;  dpc <= dpc + 9'd1;   dnew <= 1'b0; end", 'core.sby', 'pipe'),
+    ('family: a thread that ends stays in its descendants\' ancestry', 'moirai_core.v',
+     "if (ended) for (i = 0; i < NT; i = i + 1) anc[i][xth] <= 1'b0;", "if (1'b0) for (i = 0; i < NT; i = i + 1) anc[i][xth] <= 1'b0;", 'core.sby', 'family6'),
+    ('family: a new thread does not inherit its grandparents', 'moirai_core.v',
+     "anc[fslot] <= anc[xth] | me; par[fslot] <= xth;", "anc[fslot] <= me; par[fslot] <= xth;", 'core.sby', 'family6'),
+    ('family: usurp leaves the parent among the descendants\' ancestors', 'moirai_core.v',
+     "if (desc[i]) anc[i][par[xth]] <= 1'b0;", "if (1'b0) anc[i][par[xth]] <= 1'b0;", 'core.sby', 'family6'),
+    ('family: cut frees the whole of the parent\'s family', 'moirai_core.v',
+     "~is_cut ? {NT{1'b0}} : ~ir[16] ? desc :", "~is_cut ? {NT{1'b0}} : ~ir[16] ? pdesc :", 'core.sby', 'family6'),
+    # ---- where a wait resumes (wait)
+    ('wait: of several edges in the history the latest is taken', 'moirai_core.v',
+     "A_POS: if (k[4:0] < lag  &&  hc && !hpv) begin", "A_POS: if (k[4:0] < lag  &&  hc && !hpv && !hfound) begin", 'core.sby', 'wait'),
+    ('wait: a wait for a level does not look at its own instant', 'moirai_core.v',
+     "A_HI:  if (k[4:0] <= lag &&  hc)", "A_HI:  if (k[4:0] < lag &&  hc)", 'core.sby', 'wait'),
+    ('wait: a wait for an edge counts one at its own instant', 'moirai_core.v',
+     "A_NEG: if (k[4:0] < lag  && !hc &&  hpv)", "A_NEG: if (k[4:0] <= lag  && !hc &&  hpv)", 'core.sby', 'wait'),
+    ('wait: a parked thread wakes on the other edge', 'moirai_core.v',
+     "(wm[i] == A_NEG & ~hist[0][wp[i]] &  hist[1][wp[i]]) |", "(wm[i] == A_NEG & hist[0][wp[i]] & ~hist[1][wp[i]]) |", 'core.sby', 'wait'),
+    ('wait: a parked thread is given the cycle after', 'moirai_core.v',
+     "(wm[i] == A_LO  & ~hist[0][wp[i]])) begin\n            st[i] <= S_READY; tm[i] <= now;", "(wm[i] == A_LO  & ~hist[0][wp[i]])) begin\n            st[i] <= S_READY; tm[i] <= now + 16'd1;", 'core.sby', 'wait'),
+    ('wait: a parked thread forgets the frame\'s pin remap', 'moirai_core.v',
+     "wp[xth] <= pop_wait ? {3'd0, ch} : wpin;", "wp[xth] <= pop_wait ? {3'd0, ch} : aa[4:0];", 'core.sby', 'wait'),
 ]
 
 
@@ -77,25 +178,31 @@ def run(sbyf, task, srcdir, work):
     return m[-1] if m else 'ERROR'
 
 
+def plant(fault):
+    name, f, a, b, sbyf, task = fault
+    work = tempfile.mkdtemp(prefix='planted_')
+    try:
+        d = os.path.join(work, 'src'); shutil.copytree(src, d)
+        t = open(os.path.join(d, f)).read()
+        if t.count(a) != 1: return False, f'STALE   {name}: the text to change occurs {t.count(a)} times in {f}'
+        open(os.path.join(d, f), 'w').write(t.replace(a, b))
+        res = run(sbyf, task, d, work)
+        ok = res in ('FAIL', 'UNKNOWN')          # a counterexample from reset, or the induction no longer holds
+        return ok, f"{'caught ' if ok else 'MISSED '} {name}  ({sbyf[:-4]} {task}: {'no proof' if res == 'UNKNOWN' else res})"
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main():
+    from concurrent.futures import ThreadPoolExecutor
     want = sys.argv[1:]
+    todo = [x for x in FAULTS if not want or any(w in x[0] for w in want)]
     missed = 0
-    for name, f, a, b, sbyf, task in FAULTS:
-        if want and not any(w in name for w in want): continue
-        work = tempfile.mkdtemp(prefix='planted_')
-        try:
-            d = os.path.join(work, 'src'); shutil.copytree(src, d)
-            t = open(os.path.join(d, f)).read()
-            if t.count(a) != 1:
-                print(f'STALE   {name}: the text to change occurs {t.count(a)} times in {f}'); missed += 1; continue
-            open(os.path.join(d, f), 'w').write(t.replace(a, b))
-            res = run(sbyf, task, d, work)
-            ok = res in ('FAIL', 'UNKNOWN')          # a counterexample from reset, or the induction no longer holds
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:      # each fault is its own solver process
+        for ok, line in pool.map(plant, todo):
             missed += not ok
-            print(f"{'caught ' if ok else 'MISSED '} {name}  ({sbyf[:-4]} {task}: {'no proof' if res == 'UNKNOWN' else res})", flush=True)
-        finally:
-            shutil.rmtree(work, ignore_errors=True)
-    print(f'{missed} not caught' if missed else 'every planted fault was caught')
+            print(line, flush=True)
+    print(f'{missed} not caught' if missed else f'every planted fault was caught ({len(todo)})')
     return 1 if missed else 0
 
 
