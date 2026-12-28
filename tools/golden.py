@@ -16,7 +16,7 @@ class Th:
     def __init__(s): s.st = FREE; s.anc = set(); s.pc = s.t = s.n = s.T = s.f = s.par = s.wm = s.wp = 0
 
 class Golden:
-    def __init__(s, prog, lat=8, od=0, nt=16, tx=None, det=False, mark=False, mem=None, obs=None, init=None):
+    def __init__(s, prog, lat=8, od=0, nt=14, tx=None, det=False, mark=False, mem=None, obs=None, init=None):
         """tx: bytes waiting in each host FIFO from the start.
         obs: instead of tx, what the threads of a recorded run saw in each FIFO,
              as lists of (time, value) per channel.  The run then replays exactly."""

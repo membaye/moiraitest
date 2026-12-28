@@ -1,6 +1,7 @@
 name: formal16
 
-# The family proofs of the 16-thread build: sixteen tasks, a thread each, and the longest proofs there are.
+# The family proofs of the 16-thread build: sixteen tasks, a thread each, and one for what the family
+# instructions do.  They are the longest proofs there are.
 # They concern the kernel only, so they run when the kernel or the proofs change, or by hand.
 # (The 14-thread build that is laid out has its family proofs in the formal workflow, on every push.)
 
@@ -23,6 +24,6 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Proofs
         run: |
-          sh formal/run.sh fam16 > proofs.md; s=$?
+          s=0; sh formal/run.sh fam16 > proofs.md || s=$?
           cat proofs.md | tee -a "$GITHUB_STEP_SUMMARY"
           exit $s

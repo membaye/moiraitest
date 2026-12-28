@@ -66,10 +66,13 @@
     assert (xt == $past(nt));                                         // it ran on: the instruction after it has that time
   // 3. watching
   // (a thread in the pipeline is a ready one, so nothing but the watching touches a parked thread; that no
-  // thread is its own ancestor, and so cannot cut itself, is taken from the proof `family`)
+  // thread is its own ancestor, and so cannot cut itself, and that the thread in the pipeline is one that
+  // exists, which matters in a build with fewer than sixteen, are taken from the family proofs)
   always @* begin : f_tree1
     integer k;
     for (k = 0; k < NT; k = k + 1) if (st[k] != S_FREE) assume (!anc[k][k]);
+    if (xv) assume (xth < NT);
+    if (dv) assume (dth < NT);
   end
   always @(posedge clk) if (rst_n) begin
     if (xv) assert (st[xth] == S_READY);

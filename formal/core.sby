@@ -3,29 +3,29 @@ order16  prove nt16 g_order
 order14  prove nt14 g_order
 order12  prove nt12 g_order
 order9   prove nt9  g_order
-past     prove nt16 g_past
-future   prove nt16 g_future
-late     prove nt16 g_late
-sync     prove nt16 g_sync
-isa_pin   prove nt16 g_isa0
-isa_out   prove nt16 g_isa1
-isa_in    prove nt16 g_isa2
-isa_br    prove nt16 g_isa3
-isa_alu   prove nt16 g_isa4
-isa_ldi   prove nt16 g_isa5
-isa_spin  prove nt16 g_isa6
-isa_cut   prove nt16 g_isa7
-isa_fifo  prove nt16 g_isa8
-isa_setn  prove nt16 g_isa9
-isa_sys   prove nt16 g_isa10
-isa_outc  prove nt16 g_isa11
-isa_inc   prove nt16 g_isa12
-isa_outs  prove nt16 g_isa13
-isa_wio   prove nt16 g_isa14
-isa_misc  prove nt16 g_isa15
-isa_rest prove nt16 g_isarest
-wait     prove nt16 g_wait
-pipe     prove nt16 g_pipe
+past     prove nt14 g_past
+future   prove nt14 g_future
+late     prove nt14 g_late
+sync     prove nt14 g_sync
+isa_pin   prove nt14 g_isa0
+isa_out   prove nt14 g_isa1
+isa_in    prove nt14 g_isa2
+isa_br    prove nt14 g_isa3
+isa_alu   prove nt14 g_isa4
+isa_ldi   prove nt14 g_isa5
+isa_spin  prove nt14 g_isa6
+isa_cut   prove nt14 g_isa7
+isa_fifo  prove nt14 g_isa8
+isa_setn  prove nt14 g_isa9
+isa_sys   prove nt14 g_isa10
+isa_outc  prove nt14 g_isa11
+isa_inc   prove nt14 g_isa12
+isa_outs  prove nt14 g_isa13
+isa_wio   prove nt14 g_isa14
+isa_misc  prove nt14 g_isa15
+isa_rest prove nt14 g_isarest
+wait     prove nt14 g_wait
+pipe     prove nt14 g_pipe
 family6  prove nt6  g_family
 --pycode-begin--
 # The same statements for the builds that matter, a thread at a time (family_props.vh says why that is sound).
@@ -33,8 +33,12 @@ for nt in (14, 16):
     for k in range(nt):
         output("fam%d_%d prove nt%d g_fam g_k%d" % (nt, k, nt, k))
 --pycode-end--
-cover    cov   nt16 g_cover
-synccov  cov   nt16 g_sync
+kin14    prove nt14 g_kin
+kin16    prove nt16 g_kin
+kin6     prove nt6  g_kin
+kincov   cov   nt6  g_kincov
+cover    cov   nt14 g_cover
+synccov  cov   nt14 g_sync
 
 [options]
 prove: mode prove
@@ -75,7 +79,10 @@ g_family: read_verilog -formal -D FORMAL -D F_FAMILY moirai_core.v
 for k in range(16):
     output("g_k%d: read_verilog -formal -D FORMAL -D F_FAMILY -D F_FAM_K=%d moirai_core.v" % (k, k))
 --pycode-end--
+g_kin:    read_verilog -formal -D FORMAL -D F_KIN moirai_core.v
+g_kincov: read_verilog -formal -D FORMAL -D F_KIN -D F_KINCOV moirai_core.v
 g_cover:  read_verilog -formal -D FORMAL -D F_PAST -D F_FUTURE -D F_COVER moirai_core.v
+nt16: chparam -set NT 16 moirai_core
 nt14: chparam -set NT 14 moirai_core
 nt12: chparam -set NT 12 moirai_core
 nt9:  chparam -set NT 9 moirai_core
@@ -89,3 +96,4 @@ isa_props.vh
 pipe_props.vh
 wait_props.vh
 family_props.vh
+kin_props.vh

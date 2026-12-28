@@ -14,7 +14,7 @@ happened.  Some do both at once, in two halves of the memory.
 import random, struct, subprocess, sys, collections, os
 sys.path.insert(0, os.path.dirname(__file__))
 from golden import Golden, Livelock
-NT = int(os.environ.get('MOIRAI_NT', 16))      # threads in the build under test: MOIRAI_NT=12 sh sim/build.sh
+NT = int(os.environ.get('MOIRAI_NT', 14))      # threads in the build under test: MOIRAI_NT=16 sh sim/build.sh
 from tape import decode
 SIM = os.path.join(os.path.dirname(__file__), '../sim/obj/sys_tb')
 END = 0xF << 28 | 7 << 25

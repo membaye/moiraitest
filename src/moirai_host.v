@@ -65,6 +65,7 @@ module moirai_host #(parameter FIFO_AW = 4) (
     input  wire        h_qv,
     input  wire [8:0]  wp, rp,
     input  wire [3:0]  tstat,
+    output wire        hflag,                   // "word not ready" or "write lost" is up
     input  wire [7:0]  flags,
     input  wire [15:0] active,
     input  wire [4:0]  max_lag
@@ -89,6 +90,7 @@ module moirai_host #(parameter FIFO_AW = 4) (
   wire [6:0] a    = cmd[6:0];
   reg  [7:0] rd;
   assign miso = so[7];
+  assign hflag = stale | lost;
 
   always @* begin
     case (a)

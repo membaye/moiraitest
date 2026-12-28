@@ -78,6 +78,8 @@
     if (xv) assert (xth < NT && f_alive_v[xth]);
     if (dv) assert (dth < NT && f_alive_v[dth]);
   end
+`elsif F_KIN
+  // (kin_props.vh takes the statements as given and says what each family instruction does)
 `else
   always @(posedge clk) if (rst_n) begin : f_tree
     integer k, a, b;

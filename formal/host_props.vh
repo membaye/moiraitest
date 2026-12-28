@@ -214,6 +214,7 @@
     if (f_sending && f_a == 7'h09 && !f_cmd[7] && (f_i[1:0] != 2'd0 || f_bit != 3'd0 || !f_sckq))
       assert (hold == f_word[23:0] && hv == f_wv);
   end
+  always @* assert (hflag == (stale | lost));                // either flag shows on the pin that asks for attention
   // A memory word counts as read when its second byte begins.  Then, and only then, the next word is asked
   // for; and if the word had not arrived when it was taken, "word not ready" is raised.  It is lowered by
   // setting the memory address or by "clear flags", and by nothing else.

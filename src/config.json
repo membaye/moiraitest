@@ -57,12 +57,12 @@
   "CLOCK_PORT": "clk",
 
   "//": "======== Build size ========",
-  "//": "The thread count is a build option of the RTL (MOIRAI_NT, 9 to 16; the RTL's own default is",
-  "//": "16). The layout is the 14-thread build: it is the largest that meets the 60 MHz clock at all",
-  "//": "three corners (61.4 MHz at 1.08 V and 125 C, where 16 threads reach 52.7 to 53.6 MHz). The",
-  "//": "16-thread build passes every check too and is a define away: [] here; flow/variants.json keeps",
-  "//": "it as t16, and 12 threads as t12.",
-  "VERILOG_DEFINES": ["MOIRAI_NT=14"],
+  "//": "The thread count is a build option of the RTL (MOIRAI_NT, 9 to 16) and its default, 14, is what",
+  "//": "is laid out: the largest build that meets the 60 MHz clock at all three corners (61.4 MHz at",
+  "//": "1.08 V and 125 C, where 16 threads reach 52.7 to 53.6 MHz). The 16-thread build passes every",
+  "//": "check too and is a define away: [\"MOIRAI_NT=16\"] here; flow/variants.json keeps it as t16,",
+  "//": "and 12 threads as t12.",
+  "VERILOG_DEFINES": [],
 
   "//": "Map for area, not speed: wire, not cell area, is what runs out first in this tile. Measured",
   "//": "on the routed 12-thread layout the slowest path is a flop and 36 gates, 14.4 ns at the typical",

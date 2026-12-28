@@ -47,10 +47,13 @@
     end
   end
 
-  // (that no thread is its own ancestor is one of the statements of the proof `family`; taken from there)
+  // (that no thread is its own ancestor, and that the thread in the pipeline is one that exists, which
+  // matters in a build with fewer than sixteen, are statements of the family proofs; taken from there)
   always @* begin : f_tree1
     integer k;
     for (k = 0; k < NT; k = k + 1) if (st[k] != S_FREE) assume (!anc[k][k]);
+    if (xv) assume (xth < NT);
+    if (dv) assume (dth < NT);
   end
   always @(posedge clk) if (rst_n) begin                              // whoever is in the pipeline is alive
     if (xv) assert (st[xth] != S_FREE);

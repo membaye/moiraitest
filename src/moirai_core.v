@@ -24,7 +24,7 @@
 `default_nettype none
 
 module moirai_core #(
-    parameter NT  = 16,   // threads, 9 to 16 with TW = 4
+    parameter NT  = 14,   // threads, 9 to 16 with TW = 4 (14 is what is laid out)
     parameter TW  = 4,    // bits in a thread id
     parameter HD  = 17,   // input history: 16 samples and one to see an edge
     parameter FD  = 16,   // output schedule depth (power of two)

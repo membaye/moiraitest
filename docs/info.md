@@ -29,7 +29,7 @@ Programs in `fw/` (assembly) and `sv/` (SystemVerilog, compiled by `tools/mosv.p
 
 Assemble `fw/uart.s`, load it at address 0, start pc 0, and write bytes to address 10. They appear on uo[0] at 115200 baud with a 60 MHz clock. Bytes received on ui[0] arrive as records: read the pointers at 06, read that many words at 09, then write the new read pointer to 06.
 
-`uo[6]` is high when the trace memory has records to read or a flag is set.
+`uo[6]` is high when the trace memory has records to read or a flag is set (late, no free thread, a `sig`, trace full, or one of the host port's two below).
 
 An SPI target cannot make its master wait, so the port says when it could not keep up. `word not ready`: a memory word was sent before the memory had delivered it (the trace and the threads use the memory first); set the memory address and read again. `write lost`: the host sent a byte to a full FIFO, a thread start while an earlier one was still waiting for a free thread, or a word on top of one that the memory had not taken yet. Both stay up until the flags are cleared (the first also until the memory address is set).
 

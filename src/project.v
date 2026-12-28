@@ -41,7 +41,7 @@ module tt_um_moirai (
   wire [19:0] tx_level;
   wire        ev_late, ev_spin, miso, cfg_wrap, cfg_det, cfg_mark;
   wire        h_reset, h_arm, h_freeze, h_rp_set, h_addr_set, h_next, h_wr, h_wr_ack, h_qv;
-  wire        frozen, trig, ovf, dropped;
+  wire        frozen, trig, ovf, dropped, hflag;
 
   moirai_sys sys (
       .clk(clk), .rst_n(rst), .pin_i(s2), .pin_o(pin_o), .pin_oe(pin_oe),
@@ -96,13 +96,13 @@ module tt_um_moirai (
       .cfg_mark(cfg_mark), .cfg_split(cfg_split), .cfg_post(cfg_post),
       .h_reset(h_reset), .h_arm(h_arm), .h_freeze(h_freeze), .h_rp_set(h_rp_set),
       .h_addr_set(h_addr_set), .h_next(h_next), .h_ptr(h_ptr), .h_wr(h_wr), .h_wr_ack(h_wr_ack),
-      .h_q(h_q), .h_qv(h_qv), .wp(wp), .rp(rp), .tstat({frozen, trig, dropped, ovf}),
+      .h_q(h_q), .h_qv(h_qv), .wp(wp), .rp(rp), .tstat({frozen, trig, dropped, ovf}), .hflag(hflag),
       .flags({sticky[5:4], ovf, |active, sticky[3:0]}), .active(active), .max_lag(max_lag));
 
   assign uio_out = pin_o[7:0];
   assign uio_oe  = pin_oe[7:0];
-  // uo[6]: the trace has something to read, or a flag is up
-  assign uo_out  = {miso, (wp != rp) | (|sticky) | ovf, pin_o[13:8] & pin_oe[13:8]};
+  // uo[6]: the trace has something to read, or a flag is up (the host port's two among them)
+  assign uo_out  = {miso, (wp != rp) | (|sticky) | ovf | hflag, pin_o[13:8] & pin_oe[13:8]};
 
   wire _unused = &{1'b0, ena, pin_o[15:14], pin_oe[15:14]};
 endmodule

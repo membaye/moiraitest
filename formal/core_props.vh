@@ -171,6 +171,9 @@
     assert (nt == f_next);
     assert (at_once == (f_next - xt <= {11'd0, lag}) || f_bit[15:5] != 11'd0);
   end
+  // (From the family proofs: the thread in the pipeline is one that exists.  In the 16-thread build every
+  // number does; in a smaller one this proof has to be told.)
+  always @* if (xv) assume (xth < NT);
   reg         f_sy_q = 1'b0;
   reg [15:0]  f_sy_t;
   reg [TW-1:0] f_sy_th;
@@ -218,8 +221,14 @@
 `include "pipe_props.vh"
 `endif
 
+`ifdef F_KIN
+`define F_FAMILY
+`endif
 `ifdef F_FAMILY
 `include "family_props.vh"
+`endif
+`ifdef F_KIN
+`include "kin_props.vh"
 `endif
 
 `ifdef F_WAIT

@@ -35,8 +35,11 @@ async def host_port_says_what_it_dropped(dut):
     async def state(): return (await c.trace_state())[2]
     depth = (await c.rd(0x1f))[0]
     await c.send(3, list(range(depth))); assert (await c.rd(0x1f)) == [0] and not lost(await state())
+    assert c.uo >> 6 & 1 == 0
     await c.send(3, [0xEE]); assert lost(await state()), 'a byte for a full FIFO'
+    assert c.uo >> 6 & 1 == 1, 'and the pin that asks for attention is up'
     await c.wr(0, [2]); assert not lost(await state()), 'clear flags'
+    assert c.uo >> 6 & 1 == 0
     # every thread busy: one start waits, a second one on top of it is lost
     L = await c.load_text('w: nop @neg 12\n jmp w\nx: nop #1\n jmp x #1')
     n = 0

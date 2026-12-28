@@ -5,9 +5,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 `default_nettype none
-// Build-time size, so a layout run can trade threads for area: -DMOIRAI_NT=12
+// Build-time size, 9 to 16 threads, so a layout run can trade threads for area and speed: -DMOIRAI_NT=16.
+// The chip is the 14-thread build: the largest that meets the 60 MHz clock at all three corners.
 `ifndef MOIRAI_NT
-`define MOIRAI_NT 16
+`define MOIRAI_NT 14
 `endif
 module moirai_sys (
     input  wire        clk,

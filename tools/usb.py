@@ -346,7 +346,7 @@ class Bus:
         s.h.line.append((dp, dm, cd))
         return dp, dm
 
-def run_model(words, labels, script_of, n, lat=16, start='usb', frame=2, mem=None, DP=0, DM=1, nt=16, host=None, stop_when_done=True, tx=None):
+def run_model(words, labels, script_of, n, lat=16, start='usb', frame=2, mem=None, DP=0, DM=1, nt=14, host=None, stop_when_done=True, tx=None):
     """The reference model closed around the bus.  Returns (host, bus, model, the pads per cycle)."""
     import golden
     h = host or Host(); bus = Bus(h, script_of(h))
