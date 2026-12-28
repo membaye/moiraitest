@@ -14,9 +14,11 @@ import json, os, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 V = json.load(open(os.path.join(here, 'variants.json')))
-# What the sweep runs on every push: the neighbours of the checked-in 16-thread layout, to see how much
-# of its speed is the setting and how much is chance, and the smaller builds beside it.
-DEFAULT = ['rc25', 'rc45', 'd56', 'd60', 'hold05', 't14', 't12']
+# What the sweep runs on every push.  NEIGHBOURS are the settings next to the checked-in 16-thread layout
+# and the smaller builds beside it: they show how much of its speed is the setting and how much is chance.
+# While a different synthesis recipe is being tried, the default is that experiment instead.
+NEIGHBOURS = ['rc25', 'rc45', 'd56', 'd60', 'hold05', 't14', 't12']
+DEFAULT = ['sd4', 'sd4n', 'sd4a', 'sd2']
 
 
 def main(a):
@@ -25,7 +27,7 @@ def main(a):
         return 0
     if a[0] == '--matrix':
         want = [x for x in (a[1] if len(a) > 1 else 'default').replace(',', ' ').split() if x]
-        names = list(V) if want == ['all'] else DEFAULT if want in ([], ['default']) else want
+        names = list(V) if want == ['all'] else DEFAULT if want in ([], ['default']) else NEIGHBOURS if want == ['neighbours'] else want
         bad = [n for n in names if n not in V]
         if bad: sys.exit(f'unknown variant(s): {" ".join(bad)}; known: {" ".join(V)}')
         print(json.dumps(names)); return 0

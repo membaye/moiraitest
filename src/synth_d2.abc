@@ -1,0 +1,20 @@
+# Two rounds of DELAY 4's restructuring instead of five; no buffering or sizing here.
+# Used through SYNTH_ABC_STRATEGY_SCRIPT (flow/variants.json); the commands are those of LibreLane's own
+# "DELAY 4" recipe unless a line says otherwise.
+&get -n
+&st
+&dch
+&nf
+&st
+&syn2
+&if -g -K 6
+&synch2
+&nf
+&st
+&syn2
+&if -g -K 6
+&synch2
+&nf
+&put
+stime -p
+print_stats -m

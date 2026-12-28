@@ -88,6 +88,7 @@ jobs:
           docker kill $(docker ps -q) 2>/dev/null || true
           if [ -f watchdog.txt ]; then (echo "> $(cat watchdog.txt)"; echo) | tee -a "$GITHUB_STEP_SUMMARY"; fi
           python3 flow/report.py runs/wokwi --label "$VARIANT" --out flow_report | tee -a "$GITHUB_STEP_SUMMARY" || true
+          python3 tools/paths.py runs/wokwi || true
 
       - name: Keep the reports
         if: always()

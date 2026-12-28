@@ -11,5 +11,9 @@
   "t12old": {"note": "the 12-thread layout checked in until 26 December: 74.5 MHz", "config": {"VERILOG_DEFINES": ["MOIRAI_NT=12"], "PL_TARGET_DENSITY_PCT": 62, "GPL_CELL_PADDING": 2, "GRT_LAYER_ADJUSTMENTS": [0, 0.45, 0.2, 0, 0], "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1, "LAYERS_RC": {}}},
   "nopad": {"note": "control: the old 12-thread layout without the free site beside each cell (failed on 26 December)", "config": {"VERILOG_DEFINES": ["MOIRAI_NT=12"], "PL_TARGET_DENSITY_PCT": 56, "GPL_CELL_PADDING": 0, "GRT_LAYER_ADJUSTMENTS": [0, 0.45, 0.2, 0, 0], "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1, "LAYERS_RC": {}, "DPL_CELL_PADDING": 0}},
   "stack": {"note": "control: the old 12-thread layout with the memories stacked at the left (failed on 26 December)", "place": {"dmem.sram": {"location": [3.36, 340.2], "orientation": "N"}}, "config": {"VERILOG_DEFINES": ["MOIRAI_NT=12"], "PL_TARGET_DENSITY_PCT": 62, "GPL_CELL_PADDING": 2, "GRT_LAYER_ADJUSTMENTS": [0, 0.45, 0.2, 0, 0], "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1, "LAYERS_RC": {}, "ROUTING_OBSTRUCTIONS": ["Metal2 3.36 3.78 420.0 192.5", "Metal2 3.36 342.8 420.0 531.54"]}},
-  "fifo8": {"note": "8-byte host FIFOs (Ethernet transmit would have to move to data memory)", "defines": ["MOIRAI_FIFO_AW=3"]}
+  "fifo8": {"note": "8-byte host FIFOs (Ethernet transmit would have to move to data memory)", "defines": ["MOIRAI_FIFO_AW=3"]},
+  "sd4": {"note": "synthesis with LibreLane's DELAY 4 recipe instead of AREA 0 (it buffers and sizes in synthesis)", "config": {"SYNTH_STRATEGY": "DELAY 4"}},
+  "sd4n": {"note": "DELAY 4's restructuring, buffering left to the flow (src/synth_d4n.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc"}},
+  "sd4a": {"note": "DELAY 4's restructuring and a last area-oriented mapping (src/synth_d4a.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4a.abc"}},
+  "sd2": {"note": "two rounds of DELAY 4's restructuring (src/synth_d2.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d2.abc"}}
 }
