@@ -15,5 +15,10 @@
   "sd4": {"note": "synthesis with LibreLane's DELAY 4 recipe instead of AREA 0 (it buffers and sizes in synthesis)", "config": {"SYNTH_STRATEGY": "DELAY 4"}},
   "sd4n": {"note": "DELAY 4's restructuring, buffering left to the flow (src/synth_d4n.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc"}},
   "sd4a": {"note": "DELAY 4's restructuring and a last area-oriented mapping (src/synth_d4a.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4a.abc"}},
-  "sd2": {"note": "two rounds of DELAY 4's restructuring (src/synth_d2.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d2.abc"}}
+  "sd2": {"note": "two rounds of DELAY 4's restructuring (src/synth_d2.abc)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d2.abc"}},
+  "m4": {"note": "timing repair asked for more slack than the check needs, because the wire estimates it works from are optimistic: 6 ns after the clock tree, 4 ns after global routing", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 6.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 4.0}},
+  "m6": {"note": "the same with 8 ns and 6 ns", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0}},
+  "m8": {"note": "the same with 10 ns and 8 ns", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 10.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 8.0}},
+  "g6": {"note": "6 ns asked for after global routing only", "config": {"GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0}},
+  "m6t14": {"note": "8 ns and 6 ns, 14 threads", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "VERILOG_DEFINES": ["MOIRAI_NT=14"]}}
 }

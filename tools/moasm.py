@@ -6,6 +6,7 @@ One instruction per line:   op operands   [advance]   [loopN]
 Advance (what happens to this thread's logical time after the effect):
    (none)          stay at the same instant
    #n  #rN  #rN/2  #rN/4  #rN*1.5
+   #rN sync        a bit clock that follows the line: one bit time, re-centred on the last edge of this instruction's pin
    @pos p  @neg p  @any p     next edge strictly after now
    @hi p   @lo p              level, now or later
    end                        thread finishes
@@ -74,9 +75,9 @@ class Asm:
         if (m := re.search(r'\bloop([013])$', t)):
             lb = {'0': 1, '1': 2, '3': 3}[m[1]]; t = t[:m.start()].strip()
         am = aa = 0
-        if (m := re.search(r'#\s*r(\d)(/2|/4|\*1\.5)?$', t)) or (m := re.search(r'#\s*g(\d)(/2|/4|\*1\.5)?$', t)):
+        if (m := re.search(r'#\s*r(\d)(/2|/4|\*1\.5)?(\s+sync)?$', t)) or (m := re.search(r'#\s*g(\d)(/2|/4|\*1\.5)?(\s+sync)?$', t)):
             am = 1; aa = int(m[1]) + (8 if '#g' in m[0].replace(' ', '') else 0)
-            aa |= {None: 0, '/2': 1, '/4': 2, '*1.5': 3}[m[2]] << 4
+            aa |= {None: 0, '/2': 1, '/4': 2, '*1.5': 3}[m[2]] << 4 | (64 if m[3] else 0)
             t = t[:m.start()].strip()
         elif (m := re.search(r'#\s*(\w+)$', t)):
             aa = s.num(m[1], 128); t = t[:m.start()].strip()
@@ -86,6 +87,8 @@ class Asm:
             am = 7; aa = int(m[1] == 'join'); t = t[:m.start()].strip()
         p = t.split(None, 1); op = p[0] if p else 'nop'
         a = [x.strip() for x in p[1].split(',')] if len(p) > 1 else []
+        if am == 1 and aa & 64 and op not in ('out', 'in', 'outc', 'inc', 'outs', 'outw', 'inw', 'jhi', 'jlo'):
+            raise AsmError('sync follows the pin of its instruction: in, out or a pin branch')
         adv = am << 25 | aa << 18
         if lb and op == 'nop': return adv | lb << 16 | 3 << 12 | 3 << 5      # a pin write that writes nothing
         if lb and op not in ('pin', 'out', 'in', 'outc', 'inc', 'outs', 'outw', 'inw'): raise AsmError('loop not allowed here')

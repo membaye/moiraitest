@@ -15,6 +15,7 @@ Every instruction has an **effect**, which happens at the thread's logical time 
 | (none) | stay at the same instant |
 | `#n` | `t += n`, 0 to 127 |
 | `#rN` `#rN/2` `#rN/4` `#rN*1.5` | `t +=` register |
+| `#rN sync` | a bit clock that follows the line: `t +=` register, unless the pin of this instruction changed during the last bit time before `t`; then `t` = that change + 1.5 × register |
 | `@pos p` `@neg p` `@any p` | `t` = time of the next edge strictly after `t` |
 | `@hi p` `@lo p` | `t` = first time at or after `t` with that level |
 | `end` | thread finishes |
@@ -58,6 +59,7 @@ Wide I/O puts bit `d` of the group on pin `p + d`. With `msb` the group comes fr
 - Data memory: 1024 halves of 16 bits, in the same SRAM as the trace (see [TRACE.md](TRACE.md)). The host reads and writes it too, so it is also the way to hand a thread a table or a frame, or to take one back.
 - CRC polynomials are left-aligned; the lowest set bit marks the width.
 - Pins 0-7 `uio`, 8-15 `ui` when read and `uo` when driven, 16-19 and 20-23 the two ends of four internal wires (wired-AND).
+- Pins 24 and 26 can only be read and waited for. Pin 24 is high when pins 0 and 1 are both low and were both low a cycle earlier; pin 26 is the same for pins 2 and 3. On a differential pair that is the end of a packet (USB calls it SE0). A single cycle of both low is two lines not switching at the same moment, and does not count.
 
 ## Order and latency
 
@@ -65,6 +67,7 @@ Ready threads run in order of (time, thread number), each until it moves time. O
 
 - a pin write runs `LAT` or more cycles after its time (it has missed its slot, and takes the next one);
 - a pin read or a wait runs more than 15 cycles after its time (16 for an edge wait): the history does not go back further;
+- a `sync` delay runs more than 16 cycles minus its bit time after its time: it looks back one bit time, and that must still be in the history;
 - anything at all runs 31 or more cycles after its time: past that, the order of threads is no longer promised.
 
 While the flag is down, everything the program does at its pins and to the host is exactly what an ideal machine would do, one that runs every thread in no time. That is what the lockstep tests compare against.
@@ -73,7 +76,17 @@ While the flag is down, everything the program does at its pins and to the host 
 
 A `tget`, `tput` or `push` that finds the memory port busy is simply fetched again a cycle or two later. No logical time passes and no other thread can run in between, so this shows only as lag.
 
+## Following a line: `sync`
+
+A receiver of a fast line with no clock of its own (USB, anything in NRZ or NRZI) has to take its bit clock from the edges of the data. On a slow line a thread per edge does that: every edge cuts the sampler and starts a new one (`fw/usb_ls.s`). At five cycles to the bit there is no time for that, so the delay itself does it:
+
+    in  DP, r0, nrzi run crc   #r7 sync      ; r7 = the bit time
+
+samples in the middle of a bit and then moves `t` to the middle of the next: one bit time on, or, if the line changed since the middle of the last bit, a bit and a half after that change. A transmitter 0.25 % fast or slow, and edges that land a cycle early or late, are followed without the program doing anything. The decision uses only what the pin did before `t`, so it is the same however late the instruction runs; nothing is waited for and no thread state is added. The limits: the bit time must fit in the history together with the lag (bit time + lag ≤ 16, or the late flag goes up), and the instruction must have a pin (`in`, `out`, their relatives, `jhi`, `jlo`).
+
 ## Encoding
+
+Advance argument of a register delay: register[3:0], scale[5:4] (1, 1/2, 1/4, 1.5), sync[6].
 
 | op | | operands, bits 17:0 |
 |---|---|---|

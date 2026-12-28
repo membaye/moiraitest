@@ -672,3 +672,45 @@ async def four_more_from_systemverilog(dut):
     got = devices.i2s_samples(bit(lv, 0), bit(lv, 1), bit(lv, 2))
     assert got[:5] == [(1, 0xabcd), (0, 0x8001), (1, 0x7ffe), (0, 0x0000), (1, 0xffff)], got
 
+
+@cocotb.test()
+async def usb_full_speed_device(dut):
+    """fw/usb_fs.s: a full-speed USB device, 12 Mbit/s, five cycles to the bit.  The host of tools/usb.py (written from
+    the specification) resets it, reads its descriptors, gives it an address and configures it, twice: once with a
+    clock 0.25 % fast and once 0.25 % slow, its two lines switching a fraction of a cycle apart.  The host checks sync,
+    bit stuffing, PIDs, CRCs, data toggles, the end of every packet, and that every answer starts 2 to 6.5 bit times
+    after the end of the packet it answers."""
+    import usb
+    c = Chip(dut); await c.start(lat=16); L = await c.load('usb_fs')
+    await c.trace_setup(split=192)                                   # the descriptors live in data memory
+    img = usb.image(); await c.mem_write(0, [img[2 * i] | img[2 * i + 1] << 16 for i in range(192)])
+    rounds = [(5.0125, 0.4, 2, 5), (4.9875, -0.4, 3, 0x6b)]
+    rr = random.Random(7)                                            # USB_ROUNDS=n: n more hosts, each with its own clock, skew and pauses
+    rounds += [(5 + rr.uniform(-0.0125, 0.0125), rr.uniform(-0.8, 0.8), 10 + i, rr.randrange(1, 128)) for i in range(int(os.environ.get('USB_ROUNDS', 0)))]
+    for period, skew, seed, addr in rounds:
+        await c.kill(); c.drive(0, 1); c.drive(1, 0); await c.clk(30)
+        h = usb.Host(period=period, skew=skew, seed=seed); bus = usb.Bus(h, h.enumerate(address=addr)); err = []
+        def wire():
+            if err: return
+            try: dp, dm = bus.step(c.chip & 1 if c.chipoe & 1 else None, c.chip >> 1 & 1 if c.chipoe & 2 else None)
+            except Exception as e: err.append(e); return
+            c.drive(0, None if c.chipoe & 1 else dp); c.drive(1, None if c.chipoe & 2 else dm)
+        c.hooks = [wire]
+        await c.go(L['usb'], frame=2)
+        for _ in range(600):
+            if bus.done or err: break
+            await c.clk(200)
+        await c.clk(400); c.hooks = []                               # the request thread reports 'configured' at its own pace
+        assert not err, f'{err[0]}; the last packets: {h.log[-4:]}'
+        assert bus.done, f'the host is not done after {c.cyc} cycles; the last packets: {h.log[-4:]}'
+        d = bus.result
+        assert d['device'] == usb.DEVICE and d['config'] == usb.CONFIG, d
+        assert d['strings'] == {1: 'Moirai', 2: 'Protocol emulator'}, d
+        fl = await c.flags(); lag = await c.lag()
+        assert fl & 0xEF == 1, f'flags {fl:02x}'                    # configured (sig 1), and never late
+        dut._log.info(f'USB full speed: host bit {period} cycles, {len(h.turns)} answers, turn-around {min(h.turns):.2f} to {max(h.turns):.2f} bit times, {h.naks} NAK, largest lag {lag}')
+        if getattr(c, 'margin', None):
+            dut._log.info('  ' + '; '.join(f'{k}: {v[0]} (thread {v[1]}, word {v[2]:#x})' for k, v in c.margin.items()))
+            if os.environ.get('MARGIN') == '2':
+                for k, v in c.margin.items(): dut._log.info(f'  {k}: ' + ' '.join(f'{th}:{pc:x}@{lg}' for th, pc, lg in v[4]))
+            c.margin = {}

@@ -136,7 +136,11 @@ module moirai_core #(
   reg  [31:0] hist [0:HD-1];
   wire [31:0] pins_now;
   wire [3:0]  vwire;
-  assign pins_now = {8'h00, vwire, vwire, pin_i};
+  // Pins 24 and 26 are not pins: each is high when both lines of a pair (0 and 1, 2 and 3) are low, and
+  // were low a cycle earlier too.  On a differential line that is the end of a packet, and a thread can
+  // wait for it.  One cycle of both low is only the two lines not switching together, and does not count.
+  assign pins_now = {5'd0, ~(pin_i[3] | pin_i[2] | hist[0][3] | hist[0][2]), 1'b0,
+                     ~(pin_i[1] | pin_i[0] | hist[0][1] | hist[0][0]), vwire, vwire, pin_i};
 
   // --------------------------------------------------- the future: outputs
   // Two bits per pin and slot: 0 nothing, 1 release, 2 drive high, 3 drive low.
@@ -338,9 +342,12 @@ module moirai_core #(
   wire        joins = fx & ~pop_wait & (am == A_SYS) &  aa[0];
 
   // Look back through the history: did the awaited event already happen?
-  wire [4:0] wpin = aa[4:0] ^ pinx[xf];
-  reg        hfound;
-  reg [3:0]  hk;
+  // A register delay marked sync is a bit clock that follows the line.  It looks back one bit time
+  // from t for a change of this instruction's pin; sfound and sk are the most recent one.
+  wire       sync = (am == A_REG) & aa[6];
+  wire [4:0] wpin = sync ? pa : aa[4:0] ^ pinx[xf];
+  reg        hfound, sfound;
+  reg [3:0]  hk, sk;
   always @* begin : hist_blk
     integer k;
     reg hc, hpv;
@@ -357,7 +364,18 @@ module moirai_core #(
         default: ;
       endcase
     end
+    sfound = 1'b0; sk = 4'd0;
+    for (k = HD-2; k >= 0; k = k - 1)
+      if (k[4:0] >= lag && hist[k][wpin] != hist[k+1][wpin]) begin sfound = 1'b1; sk = k[3:0]; end
   end
+  // If the line changed within the last bit time, the next bit time is measured from that edge, plus the
+  // half bit that puts t back in the middle of a bit: t = edge + 1.5 bits.  If not, t = t + 1 bit.
+  // The edge is sk cycles before now, so the lag of this instruction drops out of the sum.
+  wire [4:0]  sbit = (|dreg[15:4]) ? 5'd16 : {1'b0, dreg[3:0]};
+  wire [5:0]  slim = {1'b0, lag} + {1'b0, sbit};           // the window ends this far back in the history
+  wire        sin  = sync & sfound & ({2'b0, sk} < slim);
+  wire [16:0] sadv = {1'b0, dreg} + {2'b0, dreg[15:1]};
+  wire        slate = sync & (|dreg) & (slim > 6'd16);       // the window is not all in the history
 
   // Families
   reg [NT-1:0] desc, pdesc, freev, isjoin;
@@ -405,8 +423,8 @@ module moirai_core #(
 
   // A join must see the family as this same instruction leaves it.
   wire childless = (desc == {NT{1'b0}} & ~(do_spin & any_free)) | (op == O_CUT & ~ir[16]);
-  wire at_once = is_t ? (dly <= {11'd0, lag}) : is_w ? hfound : (joins & childless);
-  wire [15:0] nt = is_t ? xt + dly : is_w ? now - {12'd0, hk} : xt;
+  wire at_once = sin ? (sadv <= {13'd0, sk}) : is_t ? (dly <= {11'd0, lag}) : is_w ? hfound : (joins & childless);
+  wire [15:0] nt = sin ? now - {12'd0, sk} + sadv[15:0] : is_t ? xt + dly : is_w ? now - {12'd0, hk} : xt;
 
   // ------------------------------------------------------------ thread pick
   // Oldest logical time first, then lowest id.
@@ -635,6 +653,7 @@ module moirai_core #(
         if ((is_out | is_wout | pin_wr) & late) ev_late <= 1'b1;
         if ((is_in | is_win | is_jpin) & lag > 5'd15) ev_late <= 1'b1;
         if (is_w & (lag > 5'd16 | ((am == A_HI | am == A_LO) & lag > 5'd15))) ev_late <= 1'b1;
+        if (slate) ev_late <= 1'b1;
         // The pick compares ages in five bits.  A thread 32 cycles behind would look young again and lose its
         // turn, so anything that runs 31 or more behind is reported, whatever it does.
         if (lag == 5'd31) ev_late <= 1'b1;

@@ -34,6 +34,7 @@ class Golden:
         s.ring_lo = None; s.ring_T = None       # first instant a thread touched memory at or above ring_lo
         if init: s.r = [x & M for x in init[:32]]; s.crc = list(init[32:36]); s.poly = list(init[36:40])
         s.cov = __import__('collections').Counter(); s.steps = 0
+        s.pv = [0] * 18; s.t_reset = None       # the pins at T, T-1, ...: what a sync advance looks back at
     def reg(s, f, i): return i & 7 if i & 8 else f * 8 + (i & 7)
 
     def run_until(s, t0, t1, ext, spawns):
@@ -45,7 +46,11 @@ class Golden:
                 s.low = s.low & ~(1 << k) | (int(v == 0) << k)
             w = [0 if (s.low >> k & 1 or s.low >> (k + 4) & 1) else 1 for k in range(4)]
             vv = sum(b << k for k, b in enumerate(w)); cur = ext(T) | (vv | vv << 4) << 16
-            s.cur = cur
+            # pins 24 and 26 are not pins: each is high when both lines of a pair (0 and 1, 2 and 3) are low
+            # and were low a cycle earlier too
+            if s.t_reset is None: s.t_reset = T
+            if T > s.t_reset: both = cur | s.pv[0]; cur |= (not both & 3) << 24 | (not both & 12) << 26
+            s.cur = cur; s.pv = [cur] + s.pv[:17]
             for h in s.th:
                 if h.st == PIN:
                     a, b = prev >> h.wp & 1, cur >> h.wp & 1
@@ -92,6 +97,13 @@ class Golden:
         if am == 1:
             v = s.r[s.reg(f, aa & 15)]
             delay = [v, v // 2, v // 4, v + v // 2 & M][aa >> 4 & 3]
+            if aa & 64 and delay:
+                # a bit clock that follows the line: if this instruction's pin changed during the last bit time,
+                # the next bit time is measured from that edge (plus the half bit that puts t back in mid-bit)
+                sp = (lo >> 11 if op in (1, 2, 11, 12, 13, 14) else lo >> 9 if op == 3 else lo) & 31 ^ s.px[f]
+                s.cov['sync'] += 1
+                for j in range(min(delay, 16)):
+                    if (s.pv[j] ^ s.pv[j + 1]) >> sp & 1: delay = delay + (delay >> 1) - j & M; s.cov['syncedge'] += 1; break
         elif am == 0: delay = aa
         P = lambda x: (x ^ s.px[f]) & 31
         look = lambda x: s.cur >> x & 1

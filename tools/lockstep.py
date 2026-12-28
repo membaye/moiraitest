@@ -22,7 +22,7 @@ END = 0xF << 28 | 7 << 25
 class Case:
     """One run: program, stimulus and settings."""
     def __init__(s, **kw):
-        s.lat = 10; s.od = 0; s.t0 = 0; s.det = s.mark = s.wrap = False; s.mem_mode = False; s.both = False; s.fam = False
+        s.lat = 10; s.od = 0; s.t0 = 0; s.det = s.mark = s.wrap = False; s.mem_mode = False; s.both = False; s.fam = False; s.line = False
         s.maska = s.maskb = 0; s.split = 0; s.post = 0; s.seed = 1
         s.spawns = []; s.tx = [[], [], [], []]; s.mem = [0] * 1024; s.pins = [0] * 400; s.init = [0] * 40
         s.__dict__.update(kw)
@@ -193,17 +193,21 @@ def compare(sim, c, stats=None):
 
 def rnd_prog(R, n, mem_mode, both=False):
     P = []; calm = R.random() < .7; hot = R.randrange(12)      # a pin that many waits share
-    pinr = lambda: R.choice([0,1,2,3,8,9,16,17,18,19,20,21,22,23] + [R.randrange(32)])
+    pinr = lambda: R.choice([0,1,2,3,8,9,16,17,18,19,20,21,22,23,24,26] + [R.randrange(32)])
     reg = lambda: R.choice([0,1,2,3,8,9])
     for i in range(n):
         op = R.choices(range(16), [10,10,10,12,8,4,6,5,6,5,5,3,3,3,9,7])[0]
         tgt = R.randrange(n)
         r = R.random()
-        if op == 5: P.append(5 << 28 | reg() << 24 | R.choice([R.randrange(4,40), R.randrange(65536)])); continue
+        if op == 5: P.append(5 << 28 | reg() << 24 | R.choice([R.randrange(2,13), R.randrange(4,40), R.randrange(65536)])); continue
         if calm and op in (3,) and r < .5: r = .5
         if r < .20: am, aa = 0, 0
         elif r < .62: am, aa = 0, R.choice([20,33,47,60,90,127] if calm else [1,2,3,5,8,13,20,33,60,127])
-        elif r < .72: am, aa = 1, R.randrange(4) << 4 | reg()
+        elif r < .72:
+            am, aa = 1, R.randrange(4) << 4 | reg()
+            if R.random() < .45:                   # nearly half follow the line, most of those with a bit time the history can hold
+                aa |= 64
+                if R.random() < .85: P.append(5 << 28 | (aa & 15) << 24 | R.randrange(1, 13))
         elif r < .93: am, aa = R.randrange(2, 7), pinr() if R.random() < .3 else R.randrange(12) if R.random() < .4 else hot
         elif r < .97: am, aa = 7, 1
         else: am, aa = (7, 0) if R.random() < .3 else (0, 25)
@@ -314,6 +318,50 @@ def root(prog, sp, R=None):
     b = len(prog); gap = (lambda: 0) if R is None or R.random() < .2 else (lambda: R.choice([6, 9, 14, 22, 35]) << 18)
     return prog + [6 << 28 | gap() | f << 14 | 1 << 13 | pc for pc, f in sp] + [END], [(b, 0)]
 
+def sync_prog(R):
+    """Receivers that follow a line: delays marked sync, on pins that carry bit streams (see line_pins).
+    Each thread loads a bit time and then samples, branches and waits in a loop, so that most of its
+    time steps are decided by where the last edge of its pin was.  Several threads share instants, which
+    varies the lag at which the same decision is taken."""
+    P = []; starts = []
+    for th in range(R.randrange(1, 4)):
+        starts.append(len(P))
+        rb = R.choice([1, 2, 3]); pin = R.choice([0, 0, 1, 2, 3, 24, 26, 8, 9])
+        P.append(5 << 28 | rb << 24 | R.choice([2, 3, 4, 5, 5, 5, 6, 7, 9, 12, 13, 14]))
+        if R.random() < .5: P.append(9 << 28 | R.randrange(2, 9))                         # setn
+        top = len(P); n = R.randrange(3, 10)
+        for i in range(n):
+            adv = 1 << 25 | (64 | R.choice([0, 0, 0, 0, 1, 3]) << 4 | rb) << 18
+            k = R.random()
+            if k < .50: P.append(2 << 28 | adv | R.choice([0, 0, 0, 1, 2]) << 16 | pin << 11 | R.choice([0, 4, 5]) << 7 | R.getrandbits(7))
+            elif k < .62: P.append(3 << 28 | adv | R.choice([5, 6]) << 14 | pin << 9 | top + R.randrange(n))
+            elif k < .70: P.append(12 << 28 | adv | pin << 11 | R.getrandbits(7))         # inc
+            elif k < .76: P.append(14 << 28 | adv | pin << 11 | R.choice([0, 4]) << 7 | 1 << 5 | R.getrandbits(3) << 2)   # inw
+            elif k < .84: P.append(3 << 28 | R.choice([7, 8]) << 14 | top + R.randrange(n))                              # jt, jnt
+            elif k < .92: P.append(15 << 28 | R.choice([1, 2, 3, 4, 6]) << 18)            # a plain delay
+            else: P.append(8 << 28 | 1 << 17 | R.choice([0, 4]) << 12 | R.randrange(4) << 10 | 1 << 9)                   # pushw
+        P.append(3 << 28 | top)
+    return P, starts
+
+def line_pins(R, cyc):
+    """Pins 0 to 3, 8 and 9 as lines with a bit time of 3 to 9 cycles, edges a cycle early or late now and
+    then, and the two lines of a pair both low for a while here and there."""
+    lv = {p: R.getrandbits(1) for p in (0, 1, 2, 3, 8, 9)}; bt = {p: R.choice([3, 4, 5, 5, 5, 6, 7, 9]) for p in lv}
+    nxt = {p: R.randrange(1, 9) for p in lv}; low = {0: 0, 2: 0}; out = []
+    for c in range(cyc):
+        for p in lv:
+            if c >= nxt[p]:
+                if R.random() < .6: lv[p] ^= 1
+                nxt[p] = c + bt[p] + R.choice([0, 0, 0, 0, 1, -1])
+        for q in low:
+            if low[q]: low[q] -= 1
+            elif R.random() < .01: low[q] = R.randrange(1, 14)
+        v = sum(lv[p] << p for p in lv)
+        for q in low:
+            if low[q]: v &= ~(3 << q)
+        out.append(v)
+    return out
+
 def make(seed, cyc=1500):
     R = random.Random(seed); c = Case(seed=R.getrandbits(31))
     c.mem_mode = R.random() < .35; c.both = not c.mem_mode and R.random() < .3
@@ -328,10 +376,13 @@ def make(seed, cyc=1500):
     sp = [(R.randrange(len(prog)), R.randrange(4)) for _ in range(R.randrange(1, 5))]
     if ladder: sp = [(0, R.randrange(4))]
     elif c.fam: sp = [(3 * R.randrange((len(prog) + 2) // 3), R.randrange(4)) for _ in range(R.randrange(1, 3))]
+    c.line = not c.mem_mode and not c.both and not c.fam and R.random() < .3
+    if c.line:
+        prog, st = sync_prog(R); c.pins = line_pins(R, cyc); sp = [(a, R.randrange(4)) for a in st]
     c.tx = [[R.randrange(256) for _ in range(R.choice([0, 3, 40]))] for _ in range(4)]
     c.lat = R.choice([5, 8, 8, 11, 11, 14, 14, 16, 16, 16, 16, 16]); c.od = R.getrandbits(16) & 0xff   # a short latency ends a case early
     if c.fam and R.random() < .7: c.lat = 16                           # room for several threads at one instant
-    if not c.fam and (len(prog) > 40 or R.random() < .3): sp += [(len(prog) - 7 if len(prog) not in (8, 16, 40) else 0, 0)]
+    if not c.fam and not c.line and (len(prog) > 40 or R.random() < .3): sp += [(len(prog) - 7 if len(prog) not in (8, 16, 40) else 0, 0)]
     c.prog, c.spawns = root(prog, sp, R)
     c.t0 = R.choice([0, 0, 4096 - R.randrange(1400), 65536 - R.randrange(1400), 5 * 65536 + 12288 - R.randrange(1400)])
     c.det = R.random() < .5; c.mark = R.random() < .5
@@ -350,6 +401,7 @@ def campaign(n, seed, cyc=1500, verbose=True):
         try: err, g, end = compare(sim, c, st)
         except Livelock: st['zero-time loop'] += 1; continue
         st['overran' if end < cyc - 40 else 'full length'] += 1; st['instructions'] += g.steps
+        if c.line: st['line programs'] += 1; st['line cycles compared'] += max(0, end)
         if c.fam: st['family programs'] += 1; st['family instructions'] += g.steps
         st['cycles compared'] += max(0, end); st['forks failed'] += g.spinfail
         cov.update(g.cov)

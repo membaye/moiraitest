@@ -5,7 +5,9 @@ order9   prove nt9  g_order
 past     prove nt16 g_past
 future   prove nt16 g_future
 late     prove nt16 g_late
+sync     prove nt16 g_sync
 cover    cov   nt16 g_cover
+synccov  cov   nt16 g_sync
 
 [options]
 prove: mode prove
@@ -21,6 +23,7 @@ g_order:  read_verilog -formal -D FORMAL -D F_ORDER moirai_core.v
 g_past:   read_verilog -formal -D FORMAL -D F_PAST moirai_core.v
 g_late:   read_verilog -formal -D FORMAL -D F_LATE moirai_core.v
 g_future: read_verilog -formal -D FORMAL -D F_FUTURE moirai_core.v
+g_sync:   read_verilog -formal -D FORMAL -D F_SYNC moirai_core.v
 g_cover:  read_verilog -formal -D FORMAL -D F_PAST -D F_FUTURE -D F_COVER moirai_core.v
 nt12: chparam -set NT 12 moirai_core
 nt9:  chparam -set NT 9 moirai_core

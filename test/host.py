@@ -32,13 +32,26 @@ class Chip:
             o, oe = int(d.uio_out.value), int(d.uio_oe.value)
             s.chip = (o | ~oe) & 0xff; s.chipoe = oe & 0xff
             s.uo = bits(d.uo_out)
-            if os.environ.get('LATE') and int(d.user_project.sys.core.ev_late.value): print('LATE at', s.cyc, s.trail[-8:])
+            if os.environ.get('LATE') and int(d.user_project.sys.core.ev_late.value): print('LATE at', s.cyc, ' '.join(f'{a}:{b[2:]}@{l}/{cy % 1000}' for cy, a, b, l in s.trail[-(int(os.environ['LATE']) if os.environ['LATE'].isdigit() else 8):]))
             if os.environ.get('LAGS'):                       # LAGS=1 make: how far behind does each test let the chip fall?
                 k = d.user_project.sys.core
                 if int(k.xv.value) and int(k.lag.value) > getattr(s, 'worst', 2):
                     s.worst = int(k.lag.value); print(f'LAG {s.worst} of {s.lat} at cycle {s.cyc}, thread {int(k.xth.value)}, word {int(k.xpc.value)}')
+            if os.environ.get('MARGIN'):                     # MARGIN=1 make: the largest lag of each kind of instruction, and where
+                k = d.user_project.sys.core
+                if int(k.xv.value):
+                    ir = int(k.ir.value); lg = int(k.lag.value); o = ir >> 28; am = 0 if o == 5 else ir >> 25 & 7; cn = ir >> 14 & 15
+                    kinds = ['any']
+                    if o in (1, 11, 13) or (o == 14 and not ir >> 5 & 1) or (o == 0 and ((ir >> 5 & 3) != 3 or (ir >> 12 & 3) != 3)): kinds.append('pin write (limit: latency - 1)')
+                    if o in (2, 12) or (o == 14 and ir >> 5 & 1) or (o == 3 and cn in (5, 6)): kinds.append('pin read (limit 15)')
+                    if 2 <= am <= 6: kinds.append('wait (limit 15 or 16)')
+                    if am == 1 and ir >> 24 & 1: kinds.append('sync delay (limit 16 - bit time)')
+                    m = s.__dict__.setdefault('margin', {}); tr = s.__dict__.setdefault('mtrail', [])
+                    tr.append((int(k.xth.value), int(k.xpc.value), lg)); del tr[:-16]
+                    for x in kinds:
+                        if lg > m.get(x, (-1,))[0]: m[x] = (lg, int(k.xth.value), int(k.xpc.value), s.cyc, list(tr))
             if os.environ.get('LATE'):
-                k = d.user_project.sys.core; s.trail = getattr(s, 'trail', [])[-30:]
+                k = d.user_project.sys.core; s.trail = getattr(s, 'trail', [])[-60:]
                 if int(k.xv.value): s.trail.append((s.cyc, int(k.xth.value), hex(int(k.xpc.value)), int(k.lag.value)))
             for h in s.hooks: h()
             s.bus = s.chip & (s.ext | ~s.exten) & 0xff

@@ -16,9 +16,9 @@ here = os.path.dirname(os.path.abspath(__file__))
 V = json.load(open(os.path.join(here, 'variants.json')))
 # What the sweep runs on every push.  NEIGHBOURS are the settings next to the checked-in 16-thread layout
 # and the smaller builds beside it: they show how much of its speed is the setting and how much is chance.
-# While a different synthesis recipe is being tried, the default is that experiment instead.
+# While something else is being tried (28 December: how much slack to ask of timing repair), the default is that experiment.
 NEIGHBOURS = ['rc25', 'rc45', 'd56', 'd60', 'hold05', 't14', 't12']
-DEFAULT = ['sd4', 'sd4n', 'sd4a', 'sd2']
+DEFAULT = ['m4', 'm6', 'm8', 'g6', 'm6t14']
 
 
 def main(a):

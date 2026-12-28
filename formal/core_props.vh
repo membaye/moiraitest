@@ -109,6 +109,25 @@
   end
 `endif
 
+// A delay marked sync, written the way the manual defines it (docs/ISA.md): from the thread's own time t,
+// look back one bit time for the last change of the instruction's pin.  f_j is how many cycles before t
+// it was.  Used by groups 4 and 5.
+  wire        f_sync = (op != O_LDI) & (ir[27:25] == A_REG) & ir[24];
+  wire [15:0] f_reg  = rf[rmap(xf, ir[21:18])];
+  wire [15:0] f_bit  = (ir[23:22] == 2'd0) ? f_reg : (ir[23:22] == 2'd1) ? f_reg >> 1 :
+                       (ir[23:22] == 2'd2) ? f_reg >> 2 : f_reg + (f_reg >> 1);
+  wire [4:0]  f_spin = (((op == O_OUT) | (op == O_IN) | (op == O_OUTC) | (op == O_INC) | (op == O_OUTS) | (op == O_WIO))
+                        ? ir[15:11] : (op == O_BR) ? ir[13:9] : ir[4:0]) ^ pinx[xf];
+  reg         f_edge;
+  reg  [4:0]  f_j;
+  always @* begin : f_sync_blk
+    integer j;
+    f_edge = 1'b0; f_j = 5'd0;
+    for (j = 15; j >= 0; j = j - 1)                     // the smallest j wins: the most recent change
+      if ({11'd0, j[4:0]} < f_bit && lag + j[4:0] <= 5'd15 && lag <= 5'd15 &&
+          hist[lag + j[4:0]][f_spin] != hist[lag + j[4:0] + 5'd1][f_spin]) begin f_edge = 1'b1; f_j = j[4:0]; end
+  end
+
 `ifdef F_LATE
   // ------------------------------------------------------------ 4. the late flag is never silent
   // The flag goes up the cycle after X held an instruction that could not keep the contract: a pin write at
@@ -116,10 +135,51 @@
   wire f_owed = xv & (((is_out | is_wout | pin_wr) & (lag >= cfg_lat)) |
                       ((is_in | is_win | is_jpin) & (lag > 5'd15)) |
                       (is_w & ((lag > 5'd16) | ((am == A_HI | am == A_LO) & (lag > 5'd15)))) |
+                      (f_sync & (f_bit != 16'd0) & ({11'd0, lag} + (f_bit > 16'd16 ? 16'd16 : f_bit) > 16'd16)) |
                       (lag == 5'd31));
   reg f_owed_q = 1'b0;
   always @(posedge clk) f_owed_q <= rst_n & f_owed;
   always @(posedge clk) if (rst_n) assert (ev_late == f_owed_q);
+`endif
+
+`ifdef F_SYNC
+  // ------------------------------------------------------------ 5. a bit clock that follows the line
+  // Whenever the window of a sync delay lies inside the history (otherwise the late flag goes up, group 4),
+  // the thread's next time is what the definition says: one and a half bit times after the last change of
+  // the pin if there was one within the last bit time, one bit time after t if not.  And that time is what
+  // the thread is given, asleep or not.
+  wire f_fits = {11'd0, lag} + (f_bit > 16'd16 ? 16'd16 : f_bit) <= 16'd16;
+  wire [15:0] f_next = f_edge ? xt + f_bit + (f_bit >> 1) - {11'd0, f_j} : xt + f_bit;
+  always @* if (rst_n && xv && f_sync && f_fits) begin
+    assert (nt == f_next);
+    assert (at_once == (f_next - xt <= {11'd0, lag}) || f_bit[15:5] != 11'd0);
+  end
+  reg         f_sy_q = 1'b0;
+  reg [15:0]  f_sy_t;
+  reg [TW-1:0] f_sy_th;
+  always @(posedge clk) begin
+    f_sy_q <= rst_n & fx & ~runs & ~pop_wait & f_sync & f_fits & ~victims[xth] & ~kill_all;
+    f_sy_t <= f_next; f_sy_th <= xth;
+    if (rst_n && f_sy_q) assert (tm[f_sy_th] == f_sy_t);
+  end
+  // The proof above is not about nothing: such instructions occur, with the change early, on time and late.
+  always @* begin
+    cover (rst_n && xv && f_sync && f_fits && f_edge && f_bit == 16'd5 && f_j == 5'd0);
+    cover (rst_n && xv && f_sync && f_fits && f_edge && f_bit == 16'd5 && f_j == 5'd2 && lag == 5'd9);
+    cover (rst_n && xv && f_sync && f_fits && f_edge && f_bit == 16'd5 && f_j == 5'd4 && at_once);
+    cover (rst_n && xv && f_sync && f_fits && !f_edge && f_bit == 16'd12 && hist[3][24]);
+  end
+  // Pins 24 and 26 are what the manual says of them, for as far back as the history goes.
+  reg [4:0] f_age = 5'd0;
+  always @(posedge clk) f_age <= !rst_n ? 5'd0 : (f_age == 5'd17) ? 5'd17 : f_age + 5'd1;
+  always @* if (rst_n) begin : f_vpin_blk
+    integer k;
+    for (k = 0; k < HD-1; k = k + 1) if (k[4:0] < f_age) begin
+      assert (hist[k][24] == ~(hist[k][0] | hist[k][1] | hist[k+1][0] | hist[k+1][1]));
+      assert (hist[k][26] == ~(hist[k][2] | hist[k][3] | hist[k+1][2] | hist[k+1][3]));
+      assert (hist[k][31:27] == 5'd0 && !hist[k][25]);
+    end
+  end
 `endif
 
 `ifdef F_COVER   // needs F_PAST and F_FUTURE

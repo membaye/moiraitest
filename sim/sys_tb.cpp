@@ -71,6 +71,12 @@ int main(int, char**) {
         uint32_t am = o == 5 ? 0 : ir >> 25 & 7, cnd = ir >> 14 & 15;
         if (lag > 15 && (o == 2 || o == 12 || (o == 14 && (ir >> 5 & 1)) || (o == 3 && (cnd == 5 || cnd == 6)))) owe_late = true;
         if ((am >= 2 && am <= 4 && lag > 16) || ((am == 5 || am == 6) && lag > 15)) owe_late = true;
+        if (am == 1 && (ir >> 24 & 1)) {                       // a sync delay looks back one bit time from its own time
+          uint32_t ri = (ir >> 21 & 1) ? (ir >> 18 & 7) : (CORE(xf) << 3 | (ir >> 18 & 7));
+          uint32_t v = CORE(rf)[ri], sc = ir >> 22 & 3;
+          uint32_t b = sc == 0 ? v : sc == 1 ? v >> 1 : sc == 2 ? v >> 2 : ((v + (v >> 1)) & 0xffff);
+          if (b && lag + (b > 16 ? 16 : b) > 16) owe_late = true;
+        }
         // and so must anything 31 or more behind: past that the pick, which compares ages in five bits, can go wrong
         if (lag >= 31) owe_late = true;
         // an instruction may be tried again, but not for ever

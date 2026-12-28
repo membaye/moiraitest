@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Hand-planted bugs in the family logic (fork, cut, usurp, join, end), one at a time.
+"""Hand-planted bugs in the family logic (fork, cut, usurp, join, end) and in the delay that follows a line, one at a time.
 
     python3 tools/planted.py [lockstep cases per bug] [jobs]
 
@@ -36,6 +36,18 @@ BUGS = [
  ('an ended thread stays in its children\'s lists',       "if (ended) for (i = 0; i < NT; i = i + 1) anc[i][xth] <= 1'b0;", ";"),
  ('cut also kills the cutter',                            "~ir[16] ? desc :", "~ir[16] ? (desc | me) :"),
  ('a fork into a full table is not flagged',              "end else ev_spin <= 1'b1;", "end"),
+ # the delay that follows a line (sync), and the two pins that are high while a pair of lines is low
+ ('a sync delay takes the oldest edge in its window',     "for (k = HD-2; k >= 0; k = k - 1)\n      if (k[4:0] >= lag && hist[k][wpin] != hist[k+1][wpin])",
+                                                          "for (k = 0; k < HD-1; k = k + 1)\n      if (k[4:0] >= lag && hist[k][wpin] != hist[k+1][wpin])"),
+ ('a sync delay counts an edge that comes after its time', "if (k[4:0] >= lag && hist[k][wpin] != hist[k+1][wpin])", "if (k[4:0] + 5'd1 >= lag && hist[k][wpin] != hist[k+1][wpin])"),
+ ('the window of a sync delay is a cycle too long',       "({2'b0, sk} < slim)", "({2'b0, sk} <= slim)"),
+ ('after an edge a sync delay adds one bit, not one and a half', "wire [16:0] sadv = {1'b0, dreg} + {2'b0, dreg[15:1]};", "wire [16:0] sadv = {1'b0, dreg};"),
+ ('a sync delay that reaches past the history raises no flag', "if (slate) ev_late <= 1'b1;", ""),
+ ('a sync delay follows the pin field of a wait',         "wire [4:0] wpin = sync ? pa : aa[4:0] ^ pinx[xf];", "wire [4:0] wpin = aa[4:0] ^ pinx[xf];"),
+ ('a thread further behind than its sync delay goes to sleep', "sin ? (sadv <= {13'd0, sk}) :", "sin ? 1'b0 :"),
+ ('pin 26 watches pins 1 and 2',                          "~(pin_i[3] | pin_i[2] | hist[0][3] | hist[0][2])", "~(pin_i[2] | pin_i[1] | hist[0][2] | hist[0][1])"),
+ ('pin 24 is high when either line is low',               "~(pin_i[1] | pin_i[0] | hist[0][1] | hist[0][0])", "~((pin_i[1] & pin_i[0]) | hist[0][1] | hist[0][0])"),
+ ('pin 24 is high after a single cycle of both low',      "~(pin_i[1] | pin_i[0] | hist[0][1] | hist[0][0])", "~(pin_i[1] | pin_i[0])"),
 ]
 
 def one(i, cases):
