@@ -302,6 +302,9 @@ module moirai_core #(
   wire needs_rec = is_push | rec_obs | rec_sig | rec_frz;
   wire retry     = xv & ((needs_rec & ~rec_free) | (is_tget & ~dm_hit) | (is_tput & ~dm_put_free));
   wire fx        = xv & ~retry;               // the instruction takes effect
+  // retry is known late and only a FIFO instruction, a branch or a misc instruction can be tried again.
+  // Every other kind takes effect whenever it is valid, so what those kinds do is decided with xv, which
+  // is a register: spin, cut, the pins, the line monitors and the CRCs do not wait for retry.
 
   assign rec_v    = fx & needs_rec;
   assign rec_t    = xt;
@@ -391,7 +394,7 @@ module moirai_core #(
   assign active = ~freev;
   wire [NT-1:0] me      = {{(NT-1){1'b0}}, 1'b1} << xth;
   wire          has_par = anc[xth][par[xth]];
-  wire          is_cut  = fx & (op == O_CUT);
+  wire          is_cut  = xv & (op == O_CUT);
   wire          usurp   = is_cut & ir[16] & has_par;
   wire [NT-1:0] victims = ~is_cut ? {NT{1'b0}} : ~ir[16] ? desc :
                           has_par ? (pdesc | ({{(NT-1){1'b0}}, 1'b1} << par[xth])) & ~me & ~desc
@@ -403,7 +406,7 @@ module moirai_core #(
     for (k = NT-1; k >= 0; k = k - 1) if (freev[k]) fslot = k[TW-1:0];
   end
   wire any_free = |freev;
-  wire do_spin  = fx & (op == O_SPIN);
+  wire do_spin  = xv & (op == O_SPIN);
   assign spawn_ack = spawn_req & any_free & ~do_spin;
 
   // END wakes a joining ancestor that has no other descendant left.  Like a join,
@@ -566,6 +569,27 @@ module moirai_core #(
                   looping ? xn - 5'd1 : xn;
   wire [1:0] nf = (op == O_SYS & ir[17:14] == 4'd6) ? ir[1:0] : xf;
 
+  // ------------------------------------------------------------- write-back
+  // Whether an instruction takes effect, and whether its thread is put away, is known late in the cycle.
+  // If that decided which flip-flops to enable, it would have a load for every bit of every thread and
+  // register.  So it only chooses, once per bit, between the new value and the one already there; which
+  // thread and which register take the result is decided by registers (xth, ir), early.
+  wire        save  = fx & ~runs;                     // the thread in X is put away
+  wire [2:0]  st_n  = pop_wait ? S_POP : ended ? S_FREE : at_once ? S_READY :
+                      is_t ? S_TIMER : is_w ? S_PIN : S_JOIN;
+  wire [8:0]  pc_w  = save ? (pop_wait ? xpc : npc) : pc[xth];
+  wire [15:0] tm_w  = save ? (pop_wait ? xt : nt)   : tm[xth];
+  wire [4:0]  cnt_w = save ? nn  : cnt[xth];
+  wire        tf_w  = save ? nfl : tf[xth];
+  wire [1:0]  fr_w  = save ? nf  : fr[xth];
+  wire [2:0]  wm_w  = save ? am  : wm[xth];
+  wire [4:0]  wp_w  = save ? (pop_wait ? {3'd0, ch} : wpin) : wp[xth];
+  wire [2:0]  st_w  = save ? st_n : st[xth];
+  // A register: wa is ra unless the instruction is ldi, and an ldi always takes effect.
+  wire [15:0] rf_w  = we ? wd : va;
+  // The data memory pointer of this frame, after a get or a put
+  wire [MW-1:0] mp_w = retry ? mp[xf] : mp[xf] + 1'b1;
+
   // CRCs are left-aligned, so the lowest set bit of the polynomial marks the width.
   wire [31:0] pol   = poly[xf];
   wire [31:0] cmask = pol | (~pol + 32'd1);
@@ -647,7 +671,7 @@ module moirai_core #(
         par[fslot] <= {TW{1'b0}};
       end
 
-      if (we) rf[wa] <= wd;
+      if (xv) rf[wa] <= rf_w;
 
       if (xv) begin
         if ((is_out | is_wout | pin_wr) & late) ev_late <= 1'b1;
@@ -660,9 +684,9 @@ module moirai_core #(
         if (lag > max_lag & ~clr_stat) max_lag <= lag;
       end
 
-      if (fx) begin
-        if (is_sig) sig <= ir[3:0];
+      if (fx & is_sig) sig <= ir[3:0];
 
+      if (xv) begin
         // per-frame line monitors
         if (is_io & ir[2]) line[xf] <= is_in ? s_a : o_lvl;
         if (is_io & ir[0]) begin
@@ -682,7 +706,7 @@ module moirai_core #(
           default: ;
         endcase
         if (is_seek)           mp[xf] <= va[MW-1:0];
-        if (is_tget | is_tput) mp[xf] <= mp[xf] + 1'b1;
+        if (is_tget | is_tput) mp[xf] <= mp_w;
 
         // SPIN
         if (do_spin) begin
@@ -693,27 +717,23 @@ module moirai_core #(
           end else ev_spin <= 1'b1;
         end
 
-        // save, or keep running
-        if (!runs) begin
-          pc[xth]  <= pop_wait ? xpc : npc;
-          tm[xth]  <= pop_wait ? xt : nt;
-          cnt[xth] <= nn; tf[xth] <= nfl; fr[xth] <= nf;
-          wm[xth]  <= am; wp[xth] <= pop_wait ? {3'd0, ch} : wpin;
-          st[xth]  <= pop_wait ? S_POP : ended ? S_FREE : at_once ? S_READY :
-                      is_t ? S_TIMER : is_w ? S_PIN : S_JOIN;
-        end
-
-        // CUT
-        for (i = 0; i < NT; i = i + 1) if (victims[i]) st[i] <= S_FREE;
-        if (usurp) begin
-          anc[xth] <= anc[par[xth]]; par[xth] <= par[par[xth]];
-          for (i = 0; i < NT; i = i + 1)
-            if (desc[i]) anc[i][par[xth]] <= 1'b0;
-        end
-
-        // END: forget this thread's id (a joiner left without children wakes above)
-        if (ended) for (i = 0; i < NT; i = i + 1) anc[i][xth] <= 1'b0;
+        // save, or keep running (see "write-back" above: what is written is the old value unless `save`)
+        pc[xth]  <= pc_w;  tm[xth] <= tm_w;
+        cnt[xth] <= cnt_w; tf[xth] <= tf_w; fr[xth] <= fr_w;
+        wm[xth]  <= wm_w;  wp[xth] <= wp_w;
+        st[xth]  <= st_w;
       end
+
+      // CUT
+      for (i = 0; i < NT; i = i + 1) if (victims[i]) st[i] <= S_FREE;
+      if (usurp) begin
+        anc[xth] <= anc[par[xth]]; par[xth] <= par[par[xth]];
+        for (i = 0; i < NT; i = i + 1)
+          if (desc[i]) anc[i][par[xth]] <= 1'b0;
+      end
+
+      // END: forget this thread's id (a joiner left without children wakes above)
+      if (ended) for (i = 0; i < NT; i = i + 1) anc[i][xth] <= 1'b0;
 
       // F -> D
       dv <= imem_en;
