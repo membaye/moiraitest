@@ -25,7 +25,7 @@
 <text x="415.6" y="389.8" fill="#666666" font-size="11" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">512 x 32 SRAM, 417 x 191 um</text>
 <text x="415.6" y="319.9" fill="#666666" font-size="11" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">pins on this edge</text>
 <text x="471.0" y="190.5" fill="#191919" font-size="14" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">standard cells</text>
-<text x="471.0" y="208.5" fill="#666666" font-size="11" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">35,687 cells after buffering: threads, processor, frames, pin history and schedule, trace logic, host port</text>
+<text x="471.0" y="208.5" fill="#666666" font-size="11" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">39,865 cells after buffering: threads, processor, frames, pin history and schedule, trace logic, host port</text>
 <text x="471.0" y="224.5" fill="#666666" font-size="11" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">half of the area outside the memories is cells; the rest is room for wires</text>
 <polyline points="253.0,377.5 308.44,377.5" fill="none" stroke="#191919" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
 <text x="280.7" y="371.5" fill="#666666" font-size="11" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">123 um</text>

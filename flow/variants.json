@@ -1,5 +1,5 @@
 {
-  "base": {"note": "src/config.json as checked in: 14 threads, timing repair asked for 6 ns of slack after the clock tree and 4 ns after global routing (the variant t14 of 28 December: 97.4 MHz typical, 61.4 slow, 150.8 fast)"},
+  "base": {"note": "src/config.json as checked in: 14 threads, the kernel with the write-back of 28 December, synthesis restructured for depth (src/synth_d4n.abc), timing repair asked for 8 ns of slack after the clock tree and 6 ns after global routing, hold repair to 0.15 and 0.1 ns (sweep run d4nm6h15 of 28 December: 106.1 MHz typical, 65.3 slow, 153.3 fast)"},
   "rc25": {"note": "assumed wire capacitance 25 % above the PDK's instead of 35 %", "config": {"LAYERS_RC": {"*": {"Metal1": {"res": 0.00084375, "cap": 8.598e-05}, "Metal2": {"res": 0.000515, "cap": 0.000116275}, "Metal3": {"res": 0.000515, "cap": 0.000115}, "Metal4": {"res": 0.000515, "cap": 0.000114735}}}}},
   "rc45": {"note": "assumed wire capacitance 45 % above the PDK's", "config": {"LAYERS_RC": {"*": {"Metal1": {"res": 0.00084375, "cap": 9.9737e-05}, "Metal2": {"res": 0.000515, "cap": 0.000134879}, "Metal3": {"res": 0.000515, "cap": 0.0001334}, "Metal4": {"res": 0.000515, "cap": 0.000133093}}}}},
   "d56": {"note": "placement density 56 instead of 58", "config": {"PL_TARGET_DENSITY_PCT": 56}},
@@ -60,5 +60,21 @@
   "d4nm6h10": {"note": "d4nm6 with hold repair to 0.1 and 0.05 ns", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05}},
   "d4nm6h15": {"note": "d4nm6 with hold repair to 0.15 and 0.1 ns", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}},
   "d4nm6t16": {"note": "d4nm6 with 16 threads", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "VERILOG_DEFINES": ["MOIRAI_NT=16"]}},
-  "d4nm6t15": {"note": "d4nm6 with 15 threads", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "VERILOG_DEFINES": ["MOIRAI_NT=15"]}}
+  "d4nm6t15": {"note": "d4nm6 with 15 threads", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_SETUP_SLACK_MARGIN": 8.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 6.0, "VERILOG_DEFINES": ["MOIRAI_NT=15"]}},
+  "d4": {"note": "the speed recipe of synthesis again, now that fanout no longer decides the slow paths: 30 levels of logic in front of the kernel's registers instead of 45, for about 23,000 um2 more", "config": {"SYNTH_STRATEGY": "DELAY 4"}},
+  "d1": {"note": "synthesis recipe DELAY 1", "config": {"SYNTH_STRATEGY": "DELAY 1"}},
+  "d3": {"note": "synthesis recipe DELAY 3", "config": {"SYNTH_STRATEGY": "DELAY 3"}},
+  "d4t16": {"note": "DELAY 4 with 16 threads", "config": {"SYNTH_STRATEGY": "DELAY 4", "VERILOG_DEFINES": ["MOIRAI_NT=16"]}},
+  "d4h15": {"note": "DELAY 4 with the wider hold margins of hold15", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}},
+  "d4d56": {"note": "DELAY 4 at placement density 56 (d4 met its timing targets in 26 minutes and then failed on one hold buffer that had no legal place)", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_TARGET_DENSITY_PCT": 56}},
+  "d4d60": {"note": "DELAY 4 at placement density 60", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_TARGET_DENSITY_PCT": 60}},
+  "d4m53": {"note": "DELAY 4, 5 ns and 3 ns asked of timing repair", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_SETUP_SLACK_MARGIN": 5.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 3.0}},
+  "d4m42": {"note": "DELAY 4, 4 ns and 2 ns asked of timing repair", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_SETUP_SLACK_MARGIN": 4.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 2.0}},
+  "d4hp": {"note": "DELAY 4, hold repair to 0.15 ns after the clock tree (and 0.05 after routing, as it is), so that less of it is left for when the routing exists", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15}},
+  "d4nh15": {"note": "d4n with the wider hold margins of hold15", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}},
+  "d4nt16": {"note": "d4n with 16 threads", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_d4n.abc", "VERILOG_DEFINES": ["MOIRAI_NT=16"]}},
+  "m75": {"note": "7 ns and 5 ns asked of timing repair instead of 8 and 6", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 7.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 5.0}},
+  "m97": {"note": "9 ns and 7 ns asked of timing repair", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 9.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 7.0}},
+  "m64": {"note": "6 ns and 4 ns asked of timing repair, as until 28 December", "config": {"PL_RESIZER_SETUP_SLACK_MARGIN": 6.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 4.0}},
+  "a0": {"note": "the area recipe of synthesis and 6 ns / 4 ns, the settings until 28 December, on the kernel as it is now (a null value removes a setting)", "config": {"SYNTH_ABC_STRATEGY_SCRIPT": null, "PL_RESIZER_SETUP_SLACK_MARGIN": 6.0, "GRT_RESIZER_SETUP_SLACK_MARGIN": 4.0}}
 }

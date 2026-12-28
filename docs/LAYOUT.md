@@ -2,15 +2,139 @@
 
 Nothing here is a result on silicon. The layout that is submitted is the
 14-thread build: it passes the layout flow, the Tiny Tapeout precheck and the
-gate-level tests in CI, and runs at 100.0 MHz at the typical corner, 62.2 MHz
-at the slow one and 150.1 MHz at the fast one (28 December, below). The
-16-thread build passes the same checks at 82.9 / 52.7 / 124.6 MHz.
+gate-level tests in CI, and runs at 106.1 MHz at the typical corner, 65.3 MHz
+at the slow one and 153.3 MHz at the fast one (28 December, the first section
+below). One layout is one draw: its four nearest neighbours came out between
+63.5 and 70.9 MHz at the slow corner, and the layout of the morning, at 62.2, had
+neighbours as low as 58.0.
 This page records what each layout run measured, what was changed because of
 it, and how to run the next experiment. The newest runs are first.
 
 ![Floorplan, to scale](img/floorplan.svg)
 
+## Runs 112 to 166, 28 December: what a layout's speed is made of, and 65 MHz at the slow corner
+
+**The neighbours of the morning's layout.** The section below ends on six
+layouts between 61.0 and 62.2 MHz at the slow corner and calls the margin
+small and its sign safe. The sweep of that layout's neighbours, which ran
+after it was checked in, says the sign was not safe:
+
+| variant (the kernel and settings of `fece1b4`: area recipe, 6 / 4 asked) | clock MHz typ / slow / fast | slack at the slow corner | hold at the fast corner | cells, um2 |
+|---|---|---|---|---|
+| `d56`, `d60` (placement density 56, 60) | 91.6 / 58.0 / 139.7 and 98.1 / 62.8 / 148.9 | 1 endpoint short by 0.63 ns; +0.685 | +0.092, +0.088 | 35,896, 546,457 and 35,999, 546,713 |
+| `rc25`, `rc45` (assumed wire capacitance) | 95.6 / 59.7 / 146.6 and 97.7 / 60.5 / 147.5 | 5 short, 0.16; +0.074 | +0.101, +0.097 | 35,744, 541,861 and 35,998, 546,706 |
+| `hold05`, `hold15` | 97.6 / 62.4 / 148.1 and 97.0 / 62.1 / 146.0 | +0.571, +0.502 | +0.028, +0.149 | 33,752, 511,102 and 36,936, 562,919 |
+| `t13`, `t12` | 95.8 / 61.6 / 138.8 and 99.7 / 62.4 / 153.4 | +0.364, +0.568 | +0.101, +0.068 | as before: the flow repeats |
+| `t16` | 95.6 / 59.8 / 146.5 | 1 short, 0.13 | +0.072 | 38,526, 577,244 |
+
+Three of nine miss 60 MHz at the slow corner, by 0.13 to 0.63 ns. All nine
+had reached between +2.6 and +3.7 ns in the estimate that timing repair
+works from; what differs is how much of that the extracted
+wires took back. Over the layouts of this day for which both numbers are on
+record the loss runs from 2.1 to 5.0 ns, about 3.5 on average. **So a
+layout's slack at the slow corner is what repair was asked for and reached,
+less a draw from a distribution about a nanosecond wide**, and a layout asked
+for 6 / 4 lands around zero. The way to a margin is to have repair reach
+more, which at 14 threads it could not do with the logic as synthesis left
+it (`m6t14`, below: five hours for +0.01 ns).
+
+**The kernel's write-back, rebuilt.** The slowest path of `t14` (below) ran
+through one signal with 384 loads, "this instruction takes effect". Two
+things about that signal are in the RTL's power. Only a FIFO instruction, a
+branch or a misc instruction can fail to take effect, so for every other
+kind the register that says "stage X is valid" will do; and where the late
+signal is needed, it can choose between a new value and the old one, once
+per bit, instead of enabling flip-flops, one per bit and per thread. With
+that the heaviest late nets of the kernel are gone: which thread and which
+register take a result is decided by registers, and the two late decisions
+(does it take effect, is the thread put away) each choose a value. The
+rebuilt kernel is the same machine, register for register and in every
+cycle, and that is proved, not tested
+([VERIFICATION.md](VERIFICATION.md), `formal/same.sh`).
+
+On its own it made the layout worse:
+
+| the rebuilt kernel, area recipe | result | clock MHz typ / slow / fast | slow corner | cells, um2 |
+|---|---|---|---|---|
+| 6 / 4 (`3143aa4`) | passed, and the precheck | 88.1 / 55.1 / 134.8 | 170 endpoints short, 1.55 ns | 35,720, 542,692 |
+| 6 / 4, `hold15` | passed | 90.0 / 56.6 / 134.1 | 48 short, 1.06 | 36,881, 561,758 |
+| 8 / 6, 10 / 8 | stopped at five and a half hours | | | |
+| 16 threads, with and without a limit on switching time | stopped in detailed routing | | | |
+
+The fanout had moved, not gone. The bit that says stage X is valid now has
+327 loads, and the slowest path starts there: 19 cells, 11 of them buffers.
+
+**Synthesis for depth.** The area recipe (`AREA 0`) shares logic wherever a
+path is not the longest it knows of, and it knows nothing of fanout. Mapped
+here with the same recipe, the kernel has about 45 levels of logic in front
+of a thread's time and of the fetch address, ripple chains among them (the
+16-bit subtraction of a thread's time from now, bit after bit). LibreLane's
+speed recipe (`DELAY 4`) leaves 30, for a tenth more logic. That recipe had
+been tried in runs 68 to 71 and found slower; it was tried again:
+
+| variant (rebuilt kernel, 14 threads unless said) | result |
+|---|---|
+| `d4`: `DELAY 4`, 6 / 4 | met both of its repair targets in 26 minutes (+5.72 and +3.94 ns, 21 endpoints and 1 short), then failed: one hold buffer with no legal place |
+| `d4h15`, `d4hp`, `d4d56`, `d4d60` | the same failure, after the clock tree or after global routing. The recipe buffers in synthesis, 11,000 buffers, and its netlist is 557,000 um2 before placement; the placer raised the density to 60 by itself |
+| `d4t16`, and `d4`, `d4h15`, `d4m53` on the branch `fresh` | global placement failed inside the tool (`RSZ-2001`) |
+| `d4m53`, `d4m42`: 5 / 3 and 4 / 2 asked | passed: 88.9 / 56.9 / 134.8 and 80.8 / 52.5 / 119.2 MHz |
+| `d1`, `d3`: `DELAY 1`, `DELAY 3` | stopped in detailed routing |
+
+So the restructuring was kept and the recipe's own buffering and sizing left
+out (`src/synth_d4n.abc`, written for runs 68 to 71), since the flow does both
+again once it knows where things are:
+
+| variant (rebuilt kernel, `synth_d4n`) | asked for | clock MHz typ / slow / fast | slack at the slow corner | hold at the fast corner | cells, um2 |
+|---|---|---|---|---|---|
+| `d4n` | 6 / 4 | 97.3 / 60.4 / 147.3 | +0.030 | +0.096 | 37,462, 560,069 |
+| `d4nh15` | 6 / 4, hold repair to 0.15 and 0.1 ns | 98.8 / 61.0 / 150.1 | +0.219 | +0.158 | 38,980, 584,850 |
+| `d2n`: two rounds of restructuring instead of five | 6 / 4 | 99.4 / 61.9 / 151.8 | +0.445 | +0.043 | 36,690, 553,871 |
+| `d4a`: a last mapping for area | 6 / 4 | 87.0 / 55.6 / 133.3 | 20 endpoints short, 1.39 | +0.099 | 34,217, 528,077 |
+| `d4nm5` | 7 / 5 | 103.6 / 66.1 / 154.4 | +1.482 | +0.093 | 37,764, 564,371 |
+| `d4nm6` | 8 / 6 | 111.2 / 70.9 / 156.0 | +2.500 | +0.093 | 38,410, 575,829 |
+| `d4nm7` | 9 / 7 | 102.3 / 63.5 / 154.0 | +0.849 | +0.094 | 38,785, 587,069 |
+| `d2nm6`: two rounds | 8 / 6 | 104.6 / 64.8 / 157.3 | +1.158 | +0.089 | 37,392, 565,784 |
+| **`d4nm6h15`: the build that is submitted** | 8 / 6, hold repair to 0.15 and 0.1 ns | **106.1 / 65.3 / 153.3** | **+1.288** | **+0.142** | 39,865, 599,458 |
+| `d4nm6t16`: 16 threads | 8 / 6 | failed after the clock tree: no legal place for the cells | | | |
+
+With 6 / 4 asked this lands where the area recipe did. The difference is
+that repair now reaches what it is asked for (+3.9 to +4.0 ns after global
+routing, one endpoint short or none, against +2.9 with 250 short), so it can
+be asked for more: with 7 / 5 to 9 / 7 it reaches +4.2 to +5.1, and five
+layouts of five came out 0.8 to 2.5 ns above the slow corner's check, 1.5 on
+average. Asking for 9 / 7 is past the best: repair was short of it on 1,149
+endpoints. The layout that is submitted is in the middle of the five and has
+the widest hold margin, by choice: its neighbour `d4nm6` is faster in its one
+draw, and the 0.05 ns of hold slack between them is not a draw.
+
+**What the rebuilt kernel is for.** The same recipes on the kernel as it
+was (`12c03b7`, hold repair to 0.15 and 0.1 ns):
+
+| variant (the kernel as it was) | asked for | result |
+|---|---|---|
+| `d4n` | 6 / 4 | repair reached +0.75 ns with 1,536 endpoints short; detailed routing stopped with 2,093 violations after ten passes |
+| `d4nm6`, `d4nm6h10` | 8 / 6 | repair reached +0.3 and +0.4 ns with about 2,000 endpoints short; detailed routing stopped with 1,657 and 1,670 violations |
+| `d2nm6`: two rounds | 8 / 6 | passed: 109.7 / 70.2 / 146.3 MHz, +2.353 ns at the slow corner, hold +0.078 at the fast one, 39,422 cells, 604,950 um2 |
+
+One of four routed, and that one is as fast as the best above. With the
+rebuilt kernel nine of nine routed. So the old kernel can be laid out this
+fast, with two rounds of restructuring and not with five; what the rebuilt
+one buys is that the result does not hang on which.
+
+**A step further that was not taken.** On the branch `fresh` a thread's
+saved state is written after every instruction that takes effect, not only
+when the thread is put away, which takes the cycle's latest decision out of
+41 flip-flop inputs per thread. It is not the same machine register for
+register (a thread that runs on has saved state the old kernel would not
+have yet), so it rests on the proofs and on one more, that nobody reads
+that state. Its layouts: 55.0 and 56.2 MHz at the slow corner with 6 / 4,
+61.6 with 8 / 6, and with the area recipe one at 56.6 and one that did not
+route. It stays on its branch.
+
 ## Runs 80 to 111, 28 December: fourteen threads, and 60 MHz at the slow corner
+
+(The state of the morning. Its settings and its conclusion about the margin
+were replaced the same evening: the section above.)
 
 **Sixteen threads do not get there by asking.** The margins of `m4` (6 ns
 after the clock tree, 4 ns after global routing) were the right amount to ask
@@ -42,7 +166,7 @@ and, more to the point, two fewer of everything the slowest paths fan out to:
 | `tns20` | 8 / 6, repair after routing works on the worst fifth of the endpoints | passed | 98.0 / 61.6 / 150.8 | +0.370 | +0.088 | 35,842, 552,425 |
 | `tr10m4` | 6 / 4, outputs switch within 1.0 ns | passed | 94.7 / 59.2 / 145.3 | 6 endpoints short, 0.29 | +0.091 | 35,533, 544,166 |
 | the host port of 28 December (`d305f6b`) | 6 / 4, the RTL that follows | passed, and the precheck | 96.2 / 61.0 / 147.5 | +0.206 | +0.091 | 35,789, 544,530 |
-| **the build that is submitted** (`039b739`) | 6 / 4, the RTL as it stands | **passed: flow, precheck, 30 protocol tests on its netlist** | **100.0 / 62.2 / 150.1** | **+0.527** | +0.079 | 35,687, 543,298 |
+| **the build that was checked in that morning** (`039b739`, again as `fece1b4`) | 6 / 4, the RTL of that morning | **passed: flow, precheck, 30 protocol tests on its netlist** | **100.0 / 62.2 / 150.1** | **+0.527** | +0.079 | 35,687, 543,298 |
 | `sbuf`, `ssize` | the same with buffering, or sizing, done in synthesis | passed | 98.2 / 61.3 / 149.3 and 100.0 / 62.2 / 150.1 | +0.285, +0.527 | +0.091, +0.079 | 538,795 and 543,298 um2 |
 | `hold15` | hold repair to 0.15 ns after the clock tree and 0.10 after routing | passed | 97.0 / 62.1 / 146.0 | +0.502 | **+0.149** | 36,936, 562,919 |
 | `cu15` | clock uncertainty 0.15 ns instead of 0.1 | passed | 89.6 / 57.2 / 135.1 | 1 endpoint short, 0.89 | +0.068 | 37,048, 563,544 |
@@ -56,12 +180,12 @@ Six layouts of the 14-thread build with 6 / 4 asked for and nothing else
 changed that bears on setup (`t14`, the two versions of the host port, `sbuf`,
 `ssize`, `hold15`) came out between 61.0 and 62.2 MHz at the slow corner, and
 the 13- and 12-thread builds at 61.6 and 62.4. That spread, about a third of a
-nanosecond, is as large as the margin itself. So `src/config.json` asks for 6
-/ 4, the RTL's default is 14 threads (`MOIRAI_NT`; 16 is still a build option
-and still passes every test and proof), and the checked-in layout is the row
-in bold. Asking for 8 / 6 buys nothing and costs three hours, most of them in
-repair after global routing; with a limit on switching time as well it does
-not finish.
+nanosecond, is as large as the margin itself. So `src/config.json` asked for 6
+/ 4 that morning, the RTL's default became 14 threads (`MOIRAI_NT`; 16 is
+still a build option), and the layout checked in was the row in bold. Asking
+for 8 / 6 bought nothing with that synthesis and cost three hours, most of
+them in repair after global routing; with a limit on switching time as well
+it did not finish.
 
 Hold has more room than setup needs to pay for. `hold15` raises the hold
 slack at the fast corner from +0.08 to +0.15 ns (on top of the 0.1 ns of
@@ -95,10 +219,9 @@ three. A second signal of the same kind has 126 loads, and each thread's
 help: buffering in synthesis (`sbuf`) changes nothing, since that step runs
 before anything is placed, and buffering before placement (`gaintr10`) grows
 the design past what can be placed. What remains is to give those signals
-fewer loads in the RTL, which is a change to the kernel and is being tried
-on a branch of its own.
+fewer loads in the RTL, which is a change to the kernel: the section above.
 
-The submitted layout's own slowest path is a different one, from a thread's
+That morning's layout has a different slowest path, from a thread's
 state to a thread's time through the test "is anyone else ready" (22 cells,
 3 of them buffers, 15.4 ns): three cells of the smallest size, driving 5, 5
 and 8 loads, take 7.7 ns of it. Timing repair works from estimated wires and
@@ -788,10 +911,11 @@ with one thing changed:
 
 | variant | what it changes |
 |---|---|
-| `rc25`, `rc45` | the assumed wire capacitance at 1.25 and 1.45 times the PDK's instead of 1.35 |
-| `d56`, `d60` | placement density 56 and 60 instead of 58 |
+| `m75`, `m97` | 7 / 5 ns or 9 / 7 ns asked of timing repair instead of 8 / 6 |
 | `hold10`, `hold20` | hold repair aiming 0.1 or 0.2 ns above the check after the clock tree instead of 0.15 |
-| `t13`, `t12`, `t16` | 13, 12 and 16 threads |
+| `d56`, `d60` | placement density 56 and 60 instead of 58 |
+| `rc25`, `rc45` | the assumed wire capacitance at 1.25 and 1.45 times the PDK's instead of 1.35 |
+| `t13`, `t12` | 13 and 12 threads |
 
 By hand only: everything else in `flow/variants.json`, where each entry says
 what it was for.

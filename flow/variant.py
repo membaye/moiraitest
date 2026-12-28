@@ -17,7 +17,7 @@ V = json.load(open(os.path.join(here, 'variants.json')))
 # What the sweep runs on every push: the settings next to the checked-in 14-thread layout and the builds
 # beside it.  They show how much of its speed is the setting and how much is chance, and whether a change
 # to the RTL has left it room to route.
-NEIGHBOURS = ['d56', 'd60', 'rc25', 'rc45', 'hold10', 'hold20', 't13', 't12', 't16']
+NEIGHBOURS = ['m75', 'm97', 'hold10', 'hold20', 'd56', 'd60', 'rc25', 'rc45', 't13', 't12']
 DEFAULT = NEIGHBOURS
 
 
@@ -38,6 +38,7 @@ def main(a):
     cfg.pop('//', None)
     v = V[name]
     cfg.update(v.get('config', {}))
+    for key in [k for k, x in v.get('config', {}).items() if x is None]: cfg.pop(key)      # null: remove the setting
     for inst, where in v.get('place', {}).items():          # move a macro instance, keep its views
         hit = [m for m in cfg.get('MACROS', {}).values() if inst in m.get('instances', {})]
         if not hit: sys.exit(f'variant {name}: no macro instance {inst} in src/config.json')
@@ -46,7 +47,7 @@ def main(a):
     json.dump(cfg, open(path, 'w'), indent=2)
     print(f"variant {name}: {v.get('note', '')}")
     for key in sorted(set(v.get('config', {})) | ({'VERILOG_DEFINES'} if v.get('defines') else set())):
-        print(f'  {key} = {json.dumps(cfg[key])}')
+        print(f'  {key} = {json.dumps(cfg.get(key))}')
     for inst, where in v.get('place', {}).items(): print(f'  {inst} at {json.dumps(where)}')
     return 0
 

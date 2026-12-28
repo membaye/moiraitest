@@ -91,7 +91,7 @@ def floorplan(path, cfg):
             g.text(t[0], Xc(x + mw / 2), Y(y + mh / 2) - 4, 13, weight='600'); g.text(t[1] + ', 417 x 191 um', Xc(x + mw / 2), Y(y + mh / 2) + 14, 11, SOFT)
             g.text('pins on this edge', Xc(x + mw / 2), Y(y + mh) - 8, 11, SOFT)
     g.text('standard cells', Xc(DW / 2), Y(470), 14, weight='600')
-    g.text('35,687 cells after buffering: threads, processor, frames, pin history and schedule, trace logic, host port', Xc(DW / 2), Y(470) + 18, 11, SOFT)
+    g.text('39,865 cells after buffering: threads, processor, frames, pin history and schedule, trace logic, host port', Xc(DW / 2), Y(470) + 18, 11, SOFT)
     g.text('half of the area outside the memories is cells; the rest is room for wires', Xc(DW / 2), Y(470) + 34, 11, SOFT)
     xs = sorted(pl['location'][0] for m in c['MACROS'].values() for pl in m['instances'].values())
     ya = Y(96); xa, xb = Xc(xs[0] + mw), Xc(xs[1])

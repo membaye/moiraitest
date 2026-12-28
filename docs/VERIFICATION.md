@@ -153,12 +153,20 @@ Weak points: a quarter of the random programs are refused (they are written with
 
 [formal/README.md](../formal/README.md) lists what is proved for every program and every input: the kernel's three rules and its late flag, every instruction against a second writing of the instruction set, the pipeline, the waits, the families and what each family instruction does, the trace and data memory, the host port and the FIFOs. The blocks are proved separately, each with everything around it left free, and what one assumes of another (a record is offered only when there is room, an acknowledge answers a request) is asserted in the other's proof.
 
-Every proof is run against planted faults, 129 of them, and a proof that still passes with its fault in place counts as a broken proof. That has caught proofs twice.
+Every proof is run against planted faults, 135 of them, and a proof that still passes with its fault in place counts as a broken proof. That has caught proofs twice.
 
 - The five statements about the ancestry of threads are too much for the solver at once beyond six threads. For 14 and 16 threads they are proved a thread at a time, each task taking all the statements as given for the cycle before. The first version of those tasks passed for every thread, and went on passing with three of the four planted family faults in place. A property written inside a clocked block is looked at one step late, and that was the very state the assumption covered: each task assumed what it was there to prove.
 - The proof of what `usurp` does took the ancestry to be in order after the instruction as well as before it, and so could not see a `usurp` that left it out of order. Two planted faults passed.
 
 Both were mended the day they were written, and every planted fault is caught. The lesson is the one the lockstep test taught on 25 December: a check has to be seen to fail.
+
+### A change made for timing, proved to change nothing
+
+On 28 December the kernel's write-back was rebuilt for speed ([LAYOUT.md](LAYOUT.md)): which flip-flops take a result is now decided by registers, and the two decisions that are known late in the cycle (does the instruction take effect, is its thread put away) only choose between the new value and the old one. Nothing a program can see was meant to change, and that is a statement about two circuits, not about programs, so it was not left to tests.
+
+`sh formal/same.sh <commit>` takes the kernel as it was in that commit and as it is now, pairs every register and every output by name, and has Yosys prove that from equal states and equal inputs every pair is equal one clock later. Both start from the same reset values, so they are equal for ever: 4,413 bits at 14 threads and 4,631 at 16, none left over. The proof needs one fact about the states the kernel can reach, that the thread in stage X is ready and neither free nor waiting; `kin14` and `kin16` prove it. Without it 504 bits are left unproved, the saved state of a thread, and they should be: the old kernel wrote that state only when it put a thread away, the new one writes it back in every cycle the stage is valid, and the two differ exactly where a thread in X could at the same moment be started or woken by somebody else.
+
+The check was tried on five wrong kernels first. Four were reported, in the registers the change touched; the fifth differed from the right one only in a term that is always false, and passed, as it should.
 
 ## Decoders written by others
 
@@ -166,7 +174,7 @@ Every model the tests compare the chip with was written here, from the same read
 
 ## What is not verified
 
-- Gate-level tests run at zero delay: timing is checked by static analysis only. The 14-thread layout meets 60 MHz at all three corners, at the slow one by half a nanosecond (docs/LAYOUT.md).
+- Gate-level tests run at zero delay: timing is checked by static analysis only. The 14-thread layout meets 60 MHz at all three corners, at the slow one by 1.3 ns (docs/LAYOUT.md).
 - Nothing has run on an FPGA or against real parts.
 - The proofs in [formal/](../formal/README.md) do not cover: that picks and pipeline together give the model's schedule from end to end, which is the lockstep test's job; the two synchronising flip-flops on every input and the wiring between the proved blocks; the SRAM macro itself.
 - Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), and the compiler's checker measures it for a given run (section 7), but nothing proves a program free of it for every input, and the hand-written programs are checked only by the late flag in their tests.
