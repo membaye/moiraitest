@@ -32,6 +32,8 @@ FAULTS = [
      "& ~(dv & dth == k[TW-1:0]);", ";", 'core.sby', 'order16'),
     ('pick, 12 threads: ids dealt to the leaves in plain order', 'moirai_core.v',
      "localparam integer ID = (g + 2*NT - LP) % NT;", "localparam integer ID = g;", 'core.sby', 'order12'),
+    ('pick, 14 threads: ids dealt to the leaves in plain order', 'moirai_core.v',
+     "localparam integer ID = (g + 2*NT - LP) % NT;", "localparam integer ID = g;", 'core.sby', 'order14'),
     ('history: one sample skipped', 'moirai_core.v',
      "for (i = 1; i < HD; i = i + 1) hist[i] <= hist[i-1];",
      "for (i = 1; i < HD; i = i + 1) hist[i] <= (i == 5) ? hist[i-2] : hist[i-1];", 'core.sby', 'past'),

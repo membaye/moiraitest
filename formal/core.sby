@@ -1,5 +1,6 @@
 [tasks]
 order16  prove nt16 g_order
+order14  prove nt14 g_order
 order12  prove nt12 g_order
 order9   prove nt9  g_order
 past     prove nt16 g_past
@@ -65,6 +66,7 @@ g_wait:   read_verilog -formal -D FORMAL -D F_WAIT moirai_core.v
 g_pipe:   read_verilog -formal -D FORMAL -D F_PIPE moirai_core.v
 g_family: read_verilog -formal -D FORMAL -D F_FAMILY moirai_core.v
 g_cover:  read_verilog -formal -D FORMAL -D F_PAST -D F_FUTURE -D F_COVER moirai_core.v
+nt14: chparam -set NT 14 moirai_core
 nt12: chparam -set NT 12 moirai_core
 nt9:  chparam -set NT 9 moirai_core
 nt6:  chparam -set NT 6 moirai_core

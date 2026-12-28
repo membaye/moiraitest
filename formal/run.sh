@@ -12,6 +12,7 @@ run() {  # file task description
   echo "| $1 $2 | $3 | ${r:-ERROR} | $(( $(date +%s) - s )) |"
 }
 run core order16 "the pick is the earliest ready thread, lowest id first; no thread is issued twice (16 threads)"
+run core order14 "the same in the 14-thread build, the one that is laid out"
 run core order12 "the same in the 12-thread build"
 run core order9  "the same in the 9-thread build"
 run core past    "an instruction with logical time t reads the pins as they were at t"

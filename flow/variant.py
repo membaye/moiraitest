@@ -14,12 +14,13 @@ import json, os, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 V = json.load(open(os.path.join(here, 'variants.json')))
-# What the sweep runs on every push.  NEIGHBOURS are the settings next to the checked-in 16-thread layout
-# and the smaller builds beside it: they show how much of its speed is the setting and how much is chance.
-# While something else is being tried (28 December: how much slack to ask of timing repair), the default is that experiment:
-# the settings either side of the new base, and its usual neighbours.
-NEIGHBOURS = ['rc25', 'rc45', 'd56', 'd60', 'hold05', 't14', 't12']
-DEFAULT = ['m5', 'p8g4', 'p6g2', 'hold05', 'd60', 't14']
+# What the sweep runs on every push.  NEIGHBOURS are the settings next to the checked-in 14-thread layout
+# and the builds beside it: they show how much of its speed is the setting and how much is chance.
+# While something else is being tried, the default is that experiment.  28 December: how slowly an output may
+# switch.  No limit was set until now, so the cell library's own applied, 2.5 ns, and the slowest paths of
+# the routed layouts each start with a small three-input gate that takes 3.7 ns to move a wire across the tile.
+NEIGHBOURS = ['m8t14', 't14', 'd56', 'd60', 'hold05', 't16', 't12']
+DEFAULT = ['tr15', 'tr10', 'tr07', 'tr10grd', 'tr10fo6', 'tr10m4', 'tr10g2', 'm8t14', 'tns20', 't16tr10', 't16tr07', 't16tr10p8']
 
 
 def main(a):
