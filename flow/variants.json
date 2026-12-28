@@ -46,5 +46,10 @@
   "sbufgain": {"note": "sbuf and gain", "config": {"SYNTH_ABC_BUFFERING": true, "DESIGN_REPAIR_PRE_PLACEMENT": true}},
   "hold15": {"note": "hold repair aiming 0.15 ns above the check after the clock tree and 0.1 ns after global routing (0.1 and 0.05 in the base): how much does a wider hold margin cost with 14 threads?", "config": {"PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}},
   "cu15": {"note": "clock uncertainty 0.15 ns instead of 0.1 (it counts against setup and hold alike)", "config": {"CLOCK_UNCERTAINTY_CONSTRAINT": 0.15}},
-  "cu20": {"note": "clock uncertainty 0.2 ns", "config": {"CLOCK_UNCERTAINTY_CONSTRAINT": 0.2}}
+  "cu20": {"note": "clock uncertainty 0.2 ns", "config": {"CLOCK_UNCERTAINTY_CONSTRAINT": 0.2}},
+  "d4": {"note": "the speed recipe of synthesis again, now that fanout no longer decides the slow paths: 30 levels of logic in front of the kernel's registers instead of 45, for about 23,000 um2 more", "config": {"SYNTH_STRATEGY": "DELAY 4"}},
+  "d1": {"note": "synthesis recipe DELAY 1", "config": {"SYNTH_STRATEGY": "DELAY 1"}},
+  "d3": {"note": "synthesis recipe DELAY 3", "config": {"SYNTH_STRATEGY": "DELAY 3"}},
+  "d4t16": {"note": "DELAY 4 with 16 threads", "config": {"SYNTH_STRATEGY": "DELAY 4", "VERILOG_DEFINES": ["MOIRAI_NT=16"]}},
+  "d4h15": {"note": "DELAY 4 with the wider hold margins of hold15", "config": {"SYNTH_STRATEGY": "DELAY 4", "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15, "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1}}
 }
