@@ -52,6 +52,37 @@ show BUS=0 A=d0 B=d1 C=d2
 # First on screen: both nodes send their identifiers; at the tenth bit A sends 1, sees 0, and stops.
 view 10650 12500
 '''),
+    dict(id='usbpd', title='USB Power Delivery: two threads that never speak', lang='asm', file='fw/usbpd.s', edits=[],
+         about='A USB-C source offers 5 V and 9 V on the CC wire. One thread pumps bits in biphase-mark code; the other looks up the next five-bit symbol in a table and leaves it in a register a few cells before the pump comes for it. They agree because both count the same clock. The CRC-32 at the end is the chip\'s own.',
+         setup='''latency 16
+cycles 50000
+start pd
+# The message: how many 16-bit words, then the header and two power offers (5 V 3 A, 9 V 3 A), low byte first.
+host 0 at 300: 5 97 33 44 145 1 8 44 209 2 0
+show CC=out8
+# First on screen: the end of the preamble (0 1 0 1 ...), the start-of-packet symbols, the header.
+view 12000 22000
+'''),
+    dict(id='flexray', title='FlexRay at 10 Mbit/s: six cycles to the bit', lang='asm', file='fw/flexray.s', edits=[],
+         about='A frame of the car chassis bus at full speed: start sequences, a byte start sequence before every byte, and a 24-bit CRC from the chip\'s CRC unit, which is first walked to FlexRay\'s start value by 24 bits sent down an internal wire.',
+         setup='''latency 12
+cycles 1300
+start flexray
+# How many bytes, then five of header (frame 0x123, two words, its own CRC) and four of payload.
+host 0 at 100: 9 57 35 5 131 5 222 173 190 239
+show TX=out8
+'''),
+    dict(id='dht22', title='A humidity sensor, emulated: the chip answers a reader', lang='sv', file='sv/dht22.sv',
+         edits=[('localparam int US = 60;', 'localparam int US = 1; ')],
+         about='The chip plays an AM2302 (DHT22) on one open-drain wire. It waits for the reader to pull the line low and let go, then answers with 40 bits, a long or a short high for each: 65.2 % humidity, 35.1 degrees, and their checksum, which it adds up itself. (One microsecond is one clock cycle here, so that the answer fits the screen; on a board it is 60.)',
+         setup='''latency 12
+cycles 6500
+# The two readings in tenths, high byte first: 652 and 351.
+host 0 at 20: 0x02 0x8c 0x01 0x5f
+# The reader outside: the line low from cycle 200 to 1100.
+pin 0: 0=1 200=0 1100=1
+show SDA=0
+'''),
 ]
 
 

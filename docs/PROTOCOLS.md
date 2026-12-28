@@ -31,7 +31,7 @@ sigrok's protocol decoders were made for logic analysers and know nothing of thi
 | MAX7219 display driver, through the SPI program: four register writes | `sv/spi.sv` | 19 | real speed | `spi`, `max7219` |
 | TDM audio: four channels of sixteen bits on one data line, 3 MHz bit clock | `sv/tdm.sv` | 59 | real speed | `tdm_audio` |
 | Philips RC-6 infrared remote control (mode 0) | `sv/ir_rc6.sv` | 48 | 1/667 of real time | `ir_rc6` |
-| AM2302 (DHT22) humidity and temperature sensor, emulated: 65.2 %, 35.1 degrees | `sv/dht22.sv` | 66 | 1/60 of real time | `am230x` |
+| AM2302 (DHT22) humidity and temperature sensor, emulated: 65.2 %, 35.1 degrees | `sv/dht22.sv` | 67 | 1/60 of real time | `am230x` |
 | DSI lighting interface: three dimming levels | `sv/dsi.sv` | 20 | 1/1,000 of real time | `dsi` |
 | Qi wireless charging, what the phone tells the pad (biphase, 2 kbit/s): four packets, parity and checksum made on the chip | `fw/qi.s` | 41 | 1/250 of real time | `qi` |
 | PT2262 remote-control code (433 MHz socket switches): twelve three-state pins, sent four times | `sv/rc_switch.sv` | 55 | 1/2,100 of real time | `rc_encode` |

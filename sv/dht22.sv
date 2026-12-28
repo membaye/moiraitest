@@ -16,6 +16,7 @@ module dht22 ((* pin = 0, open_drain *) output logic sda_o, (* pin = 0 *) input 
       host_get(0, w); host_get(0, h);
       h = (w << 8) | (h & 255);
       s = w + (h & 255);
+      #8;
       host_get(0, w); host_get(0, t);
       t = (w << 8) | (t & 255);
       s = s + w + (t & 255);
