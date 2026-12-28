@@ -9,7 +9,7 @@ Yices solver, so each holds for runs of any length, not up to a bound. CI runs t
 (`.github/workflows/formal.yaml`). To run them yourself, with the OSS CAD Suite on the path:
 
     sh formal/run.sh             # every proof, one line each
-    python3 formal/planted.py    # break the chip 129 ways; every proof must stop passing
+    python3 formal/planted.py    # break the chip 135 ways; every proof must stop passing
 
 ## What is proved
 
@@ -94,7 +94,7 @@ task fail.
 
 ## How the proofs were tested
 
-A proof can pass because the property is weaker than it reads. `formal/planted.py` plants 129 faults in
+A proof can pass because the property is weaker than it reads. `formal/planted.py` plants 135 faults in
 the RTL, one at a time, and runs the proof that should object. All are caught.
 
 - Twenty-five in the kernel: the last writer wins in the schedule, a tie in the pick goes to the higher id,
@@ -123,6 +123,10 @@ the RTL, one at a time, and runs the proof that should object. All are caught.
   the lockstep test found on 25 December), the last end does not wake it, a thread that forks and joins in
   one instruction goes on at once. Two of them went unnoticed by the first version of this proof, which
   assumed the forest of the state an instruction leaves as well as of the one it finds.
+- Six in the write-back, where late decisions choose a value and registers choose where it goes: an
+  instruction that is tried again steps the data pointer, writes its register or reports its mark twice; a
+  thread that runs on is put away as if it waited; a thread that is put away keeps its old program counter
+  or its old time.
 - Eighteen in the trace and data memory: a record lands on the word a thread has loaded and the thread
   keeps its copy, the host keeps its copy of a word a thread stores to, a store patches the other half, a
   host write does not wait for a store, a read goes on after the host has moved its address, a record that
@@ -135,6 +139,17 @@ the RTL, one at a time, and runs the proof that should object. All are caught.
 "Caught" means the proof no longer goes through. For most faults the solver shows a state in which the
 property breaks one cycle later; whether that state can be reached from reset is not part of its answer.
 The lockstep test's own planted bugs (`tools/planted.py`) are the check that runs from reset.
+
+## Is it still the same machine
+
+    sh formal/same.sh <commit>        # 14 threads; add 16 for the other build
+
+compares the kernel of another commit with the one here: every register and every output is paired by name,
+and Yosys proves that from equal states and equal inputs each pair is equal one clock later (`equiv_make`,
+`equiv_simple`). With equal reset values that is equality for ever. It is the check for a change that is
+meant to alter the circuit and not the machine, such as the write-back of 28 December
+([docs/VERIFICATION.md](../docs/VERIFICATION.md)). It assumes the lemma of `kin14` and `kin16`, that the
+thread in stage X is ready.
 
 ## What is not proved
 
