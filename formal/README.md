@@ -9,7 +9,7 @@ Yices solver, so each holds for runs of any length, not up to a bound. CI runs t
 (`.github/workflows/formal.yaml`). To run them yourself, with the OSS CAD Suite on the path:
 
     sh formal/run.sh             # every proof, one line each
-    python3 formal/planted.py    # break the chip 74 ways; every proof must stop passing
+    python3 formal/planted.py    # break the chip 76 ways; every proof must stop passing
 
 ## What is proved
 
@@ -20,7 +20,7 @@ answer whenever they like.
 
 | Proof | Statement |
 |---|---|
-| `core order16`, `order12`, `order9` | **The order rule.** Whenever no ready thread has waited 32 cycles or more, the thread picked is the ready thread with the earliest logical time, and among several with the same time the one with the lowest id. A thread is never picked while it is still in the pipeline. Proved for the 16-, 12- and 9-thread builds; the tree that finds the oldest thread is laid out differently in each. |
+| `core order16`, `order12`, `order9` | **The order rule.** Whenever no ready thread has waited 32 cycles or more, the thread picked is the ready thread with the earliest logical time, and among several with the same time the one with the lowest id. A thread is never picked while it is still in the pipeline. A thread that steps in time and keeps the processor without going back to the pick does so only where the pick would have chosen it: its new time is strictly before the present cycle and nobody is ready. Proved for the 16-, 12- and 9-thread builds; the tree that finds the oldest thread is laid out differently in each. |
 | `core past` | **The past is addressable.** Take any logical time t. What the pins were at t can be found at `hist[now - t]` for the next 16 cycles, and an instruction that runs with logical time t up to 15 cycles late reads exactly those levels. |
 | `core future` | **The future is writable, in any order.** Take any cycle c and any pin. Among everything issued for that pin and cycle, by any threads in any order, the schedule holds the strongest order (low beats high beats release) from the moment it is issued until the cycle comes, and at cycle c the pin does what that order says: level, drive enable, open drain. Nothing issued is lost and nothing lands in a cycle it was not meant for. |
 | `core late` | **The late flag is never silent.** The flag is raised in the cycle after an instruction that could not keep the contract (a pin write at or beyond the latency, a pin read or wait beyond the history, a `sync` delay whose bit time reaches beyond it, anything at all 31 cycles behind) and in no other cycle. |
@@ -57,7 +57,7 @@ Nothing else. In particular nothing is assumed about the program.
 
 ## How the proofs were tested
 
-A proof can pass because the property is weaker than it reads. `formal/planted.py` plants seventy-four
+A proof can pass because the property is weaker than it reads. `formal/planted.py` plants seventy-six
 faults in the RTL, one at a time, and runs the proof that should object. All are caught.
 
 - Twenty-five in the kernel: the last writer wins in the schedule, a tie in the pick goes to the higher id,
@@ -71,6 +71,10 @@ faults in the RTL, one at a time, and runs the proof that should object. All are
   opcode.
 - Six in the waits: of several edges in the history the latest is taken, a wait for a level does not look
   at its own instant, a parked thread wakes on the other edge or is given the cycle after.
+- Two that came from `tools/mutate.py`, which changes one operator at random and runs the lockstep test: a
+  thread that runs on to the present instant (where another thread may be due first), and a kill that leaves
+  a word in the pipeline valid. Lockstep missed both. The first was not covered by any proof either, and is
+  now a statement of `order`.
 - Ten in the pipeline and the families: a thread runs on with a word from the wrong address, a thread
   entering X gets the flag of the thread before it, a pop that waits moves on, a thread that ends stays in
   its descendants' ancestry, a new thread does not inherit its grandparents.

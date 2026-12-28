@@ -74,7 +74,20 @@ The latest run, `python3 tools/mutate.py 20 31 1200` and `20 32 1200` on 27 Dece
 | 1 | differs only for a `pop` that has to wait for a host byte and joins in the same instruction. The generator can write one, but in 1,200 programs none made the difference show |
 | 1 | a real gap: a pending thread-start record is not dropped while the trace is frozen, so a stale one can appear when it is armed again. The generator freezes and arms traces, but the comparison of the ring is loose across a freeze |
 
-So of the planted bugs that can change behaviour, lockstep caught 33 of 36. The gaps are listed in [PLAN.md](../PLAN.md). The aimed bugs of `tools/planted.py` (above) are the complement: 18 of 18, in the logic where the real bug was.
+So of the planted bugs that can change behaviour, lockstep caught 33 of 36. The gaps are listed in [PLAN.md](../PLAN.md).
+
+**28 December, the second version of the RTL** (`python3 tools/mutate.py 40 1 1500`; 685 places to choose from now): lockstep caught **26 of 40**. The 14 that survived:
+
+| Survivors | Kind |
+|---|---|
+| 8 | cannot change what a program does: five in the guess at a thread's next word (a wrong guess is repaired a cycle later), one that makes a thread go back to the pick where it could have run on, one that decides a tie between two equal orders for a pin, one reset value that every start overwrites |
+| 1 | makes the host's read cache forget more often than it need: slower, not different |
+| 2 | reset values of status and pending flags in the trace memory, which lockstep does not read straight after reset |
+| 1 | the host's read pointer into the trace, which lockstep does not go through; the trace tests on the whole chip do |
+| 1 | a kill from the host that leaves a word in the pipeline valid. Lockstep never kills in mid-run. The proof `pipe` rests on "whoever is in the pipeline is alive" and rejects it; it is now one of the faults planted there |
+| 1 | **real, and missed by every test**: a thread that finds its event in the newest sample ran on without going back to the pick. Its new time is then the present cycle, and a thread with a lower number that falls due in the same cycle should go first. 1,500 random programs did not make that show. It is now a statement of the proof `order` (a thread runs on only to a time strictly before the present, and only while nobody is ready), which the unchanged RTL satisfies and this mutant does not |
+
+Counted plainly: of the 40, lockstep caught 26 and the proofs two more; nine cannot change what a program does; three (two reset values and the read pointer) are outside both. The aimed bugs of `tools/planted.py` (above) are the complement: 18 of 18, in the logic where the real bug was.
 
 ## 3. Protocols at the pins, against independent models
 

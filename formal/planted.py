@@ -165,6 +165,11 @@ FAULTS = [
      "(wm[i] == A_LO  & ~hist[0][wp[i]])) begin\n            st[i] <= S_READY; tm[i] <= now;", "(wm[i] == A_LO  & ~hist[0][wp[i]])) begin\n            st[i] <= S_READY; tm[i] <= now + 16'd1;", 'core.sby', 'wait'),
     ('wait: a parked thread forgets the frame\'s pin remap', 'moirai_core.v',
      "wp[xth] <= pop_wait ? {3'd0, ch} : wpin;", "wp[xth] <= pop_wait ? {3'd0, ch} : aa[4:0];", 'core.sby', 'wait'),
+    # ---- found by tools/mutate.py on 28 December: lockstep missed it in 1,500 programs
+    ('order: a thread runs on to the present instant, where another may be due', 'moirai_core.v',
+     "is_w & hfound & (hk != 4'd0);", "is_w & hfound & (hk == 4'd0);", 'core.sby', 'order16'),
+    ('pipe: a kill from the host leaves the word in D valid', 'moirai_core.v',
+     "xv <= 1'b0; dv <= 1'b0;\n        for (i = 0; i < NT; i = i + 1) st[i] <= S_FREE;", "xv <= 1'b0; dv <= 1'b1;\n        for (i = 0; i < NT; i = i + 1) st[i] <= S_FREE;", 'core.sby', 'pipe'),
 ]
 
 

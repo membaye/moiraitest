@@ -31,6 +31,15 @@
   end
   // A thread is never issued twice: a newly picked thread in D is not the thread in X.
   always @(posedge clk) if (rst_n && dv && dnew && xv) assert (dth != xth);
+  // A thread that steps in time may keep the processor without going back to the pick.  It does so only where
+  // the pick would have chosen it anyway: its new time lies strictly before the present cycle, no thread is
+  // ready and none is on its way through the pipeline.  (Whoever wakes later is given the cycle it wakes in
+  // as its time, which is not before now.)
+  always @(posedge clk) if (rst_n && step_ok) begin
+    assert (nt != now);
+    if ((now - xt) <= 16'd31) assert ((now - nt) <= 16'd31);       // (further behind than that, the late flag is up)
+    assert (rdy == {NT{1'b0}} && !(dv && dth != xth));
+  end
   always @(posedge clk) if (rst_n && f_fresh) begin : f_order
     integer j;
     assert (pick_v == (|rdy));
