@@ -1,6 +1,6 @@
 # Protocols
 
-Twenty-seven so far, as programs: the chip has no logic for any of them. Fifteen programs are assembly (`fw/`), twenty are SystemVerilog compiled by `tools/mosv.py` (`sv/`); some protocols have both.
+Thirty-two so far, as programs: the chip has no logic for any of them. Fifteen programs are assembly (`fw/`), twenty-four are SystemVerilog compiled by `tools/mosv.py` (`sv/`); some protocols have both, and a few entries below are a device spoken to through a program that was already there (MIDI through the UART, a WS2801 string and a MAX7219 through SPI).
 
 ## Judged by decoders written by others
 
@@ -23,9 +23,15 @@ sigrok's protocol decoders were made for logic analysers and know nothing of thi
 | Stepper driver: step and direction | `sv/stepper.sv` | 18 | real speed | `stepper_motor` |
 | Morse code | `sv/morse.sv` | 21 | any speed | `morse` |
 | HDMI CEC: a broadcast, and a message nobody acknowledges | `sv/cec.sv` | 50 | 1/600 of real time | `cec` |
+| Microwire: a 93Cxx EEPROM is enabled and written | `sv/microwire.sv` | 47 | real speed | `microwire`, `eeprom93xx` |
+| Rotary encoder, emulated: nine quarter steps one way, five back | `sv/quadrature.sv` | 33 | real speed | `graycode` |
+| EM4100 proximity tag, emulated (125 kHz, 64 bits, Manchester) | `sv/em4100.sv` | 74 | 1/480 of real time | `em4100` |
+| DCF77 time signal: 14:37 on Monday 28 December 2026 | `sv/dcf77.sv` | 96 | 1/600,000 of real time | `dcf77` |
+| WS2801 LED string (clock and data), through the SPI program | `sv/spi.sv` | 19 | real speed | `spi`, `rgb_led_spi` |
+| MAX7219 display driver, through the SPI program: four register writes | `sv/spi.sv` | 19 | real speed | `spi`, `max7219` |
 | USB 2.0 full speed, a device a host can enumerate | `fw/usb_fs.s` | 264 | real speed | `usb_signalling`, `usb_packet`, `usb_request` ([USB.md](USB.md)) |
 
-"Run at": a slow protocol is run faster than life in the test, or one frame would be millions of clock cycles. The program's time unit is a parameter; the test makes it small and tells sigrok a sample rate at which the same waveform is the real speed again. On a board the parameter keeps its default. All fifteen were added or first decoded on 28 December with `src/` untouched. With the eight in the next table, sigrok reads 24 of the 27 protocols.
+"Run at": a slow protocol is run faster than life in the test, or one frame would be millions of clock cycles. The program's time unit is a parameter; the test makes it small and tells sigrok a sample rate at which the same waveform is the real speed again. On a board the parameter keeps its default. All of these were added or first decoded on 28 December with `src/` untouched. With the eight in the next table, sigrok reads 29 of the 32 protocols.
 
 Two things the decoders found that the tests written here had not:
 

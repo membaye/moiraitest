@@ -765,9 +765,10 @@ async def usb_full_speed_device(dut):
 
 @cocotb.test()
 async def decoded_by_sigrok(dut):
-    """Fifteen protocols on the chip (tools/zoo.py), each judged by sigrok's decoder for it, which was written by
-    others for logic analysers: UART, MIDI, WS2812, DMX512, LIN, I2S, two infrared codes, Wiegand, DALI, MDIO, a
-    servo, a stepper driver, Morse code and HDMI CEC.  All but the first are compiled from SystemVerilog."""
+    """Twenty-one programs and devices on the chip (tools/zoo.py), each judged by sigrok's decoder for it, which was
+    written by others for logic analysers: UART, MIDI, WS2812, DMX512, LIN, I2S, two infrared codes, Wiegand, DALI,
+    MDIO, a servo, a stepper driver, Morse code, HDMI CEC, Microwire, a rotary encoder, an EM4100 tag, the DCF77 time
+    signal, a WS2801 string and a MAX7219.  Every program is compiled from SystemVerilog."""
     import zoo, sigrok
     c = Chip(dut); await c.start(lat=16); seen = []
     only = os.environ.get('ZOO')                                     # ZOO=dali,cec make: just those
