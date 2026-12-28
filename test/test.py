@@ -764,6 +764,67 @@ async def usb_full_speed_device(dut):
             c.margin = {}
 
 @cocotb.test()
+async def usb_keyboard(dut):
+    """fw/usb_kbd.s: the full-speed USB device with an interrupt endpoint, as a keyboard.  The host of tools/usb.py
+    enumerates it, reads its HID report descriptor, sets the idle rate and then asks endpoint 1 for key reports,
+    which the board's computer hands the chip one at a time while the host is already asking (NAK until one is
+    there, DATA0 and DATA1 in turn, each acknowledged).  What the host has typed at the end is compared with what
+    the board sent.  Two hosts, one with a fast clock and one with a slow one; the first then misbehaves in the
+    fourteen ways of usb.abuse; and sigrok's USB decoders read the same wires."""
+    import usb, sigrok
+    c = Chip(dut); await c.start(lat=16); L = await c.load('usb_kbd')
+    await c.trace_setup(split=192)
+    img = usb.image(usb.KBD_DESCRIPTORS); await c.mem_write(0, [img[2 * i] | img[2 * i + 1] << 16 for i in range(192)])
+    rounds = [(5.0125, 0.4, 5, 0x2a, 'Moirai', True), (4.9875, -0.4, 6, 0x55, 'spun', False)]
+    rr = random.Random(11)                                           # USB_ROUNDS=n: n more hosts, each with its own clock, skew and pauses
+    rounds += [(5 + rr.uniform(-0.0125, 0.0125), rr.uniform(-0.8, 0.8), 20 + i, rr.randrange(1, 128), 'cut', False) for i in range(int(os.environ.get('USB_ROUNDS', 0)))]
+    for period, skew, seed, addr, text, hostile in rounds:
+        reports = usb.key_reports(text)
+        await c.kill(); c.drive(0, 1); c.drive(1, 0); await c.clk(30)
+        h = usb.Host(period=period, skew=skew, seed=seed); err = []
+        def script():
+            d = yield from h.enumerate(address=addr)
+            k = yield from usb.keyboard(h, addr, len(reports))
+            return d, k, ((yield from usb.abuse(h, addr, other=2, desc=usb.KBD_DESCRIPTORS)) if hostile else 0)
+        bus = usb.Bus(h, script())
+        def wire():
+            if err: return
+            try: dp, dm = bus.step(c.chip & 1 if c.chipoe & 1 else None, c.chip >> 1 & 1 if c.chipoe & 2 else None)
+            except Exception as e: err.append(e); return
+            c.drive(0, None if c.chipoe & 1 else dp); c.drive(1, None if c.chipoe & 2 else dm)
+        c.hooks = [wire]
+        await c.go(L['usb'], frame=2)
+        async def board():                                           # the next report whenever the FIFO has room for it
+            for r in reports:
+                while (await c.rd(0x1c))[0] < 8: await c.clk(1000)
+                await c.send(0, r)
+        cocotb.start_soon(board())
+        for _ in range(3000):
+            if bus.done or err: break
+            await c.clk(200)
+        await c.clk(400); c.hooks = []
+        assert not err, f'{err[0]}; the last packets: {h.log[-4:]}'
+        assert bus.done, f'the host is not done after {c.cyc} cycles; the last packets: {h.log[-4:]}'
+        d, (rd, got, naks), tried = bus.result
+        assert tried == (14 if hostile else 0), tried
+        assert d['device'] == usb.KBD_DEVICE and d['config'] == usb.KBD_CONFIG and rd == usb.HID_REPORT, (d, rd)
+        assert got == reports and usb.typed(got) == text, got
+        fl = await c.flags(); lag = await c.lag()
+        assert fl & 0xEF == 1, f'flags {fl:02x}'                    # configured, and never late
+        assert lag <= 24, lag
+        seen = sigrok.usb_requests([x[0] for x in h.line], [x[1] for x in h.line]); hx = sigrok.hexs
+        if seen is None: dut._log.info('sigrok-cli is not installed: the wires were not shown to its USB decoders')
+        else:
+            assert f'SETUP in: [ 81 06 00 22 00 00 3F 00 ][ {hx(usb.HID_REPORT)} ] : ACK' in seen, seen[-16:]
+            assert 'SETUP out: [ 21 0A 00 00 00 00 00 00 ][ ] : ACK' in seen, seen[-16:]
+            ints = [x for x in seen if x.startswith('BULK in')]      # (on the wire an interrupt transfer is a bulk one)
+            assert ints[:len(reports)] == [f'BULK in: [ {hx(r)} ] : ACK' for r in reports], ints[:len(reports)]   # (more follow while the host misbehaves)
+        dut._log.info(f'USB keyboard: host bit {period} cycles; it typed {usb.typed(got)!r} from {len(got)} reports; endpoint 1 said NAK {naks} times; {len(h.turns)} answers, turn-around {min(h.turns):.2f} to {max(h.turns):.2f} bit times, largest lag {lag}' + (f'; {tried} kinds of misbehaviour survived' if tried else ''))
+        if getattr(c, 'margin', None):
+            dut._log.info('  ' + '; '.join(f'{k}: {v[0]} (thread {v[1]}, word {v[2]:#x})' for k, v in c.margin.items()))
+            c.margin = {}
+
+@cocotb.test()
 async def decoded_by_sigrok(dut):
     """Thirty-six programs and devices on the chip (tools/zoo.py), each judged by sigrok's decoder for it, which was
     written by others for logic analysers: from a UART to USB Power Delivery, FlexRay and S/PDIF.  Twenty-six are

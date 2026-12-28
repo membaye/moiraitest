@@ -38,10 +38,20 @@ The same wires are then shown to decoders nobody here wrote: sigrok's `usb_signa
 
 The first host then misbehaves (`usb.abuse`), and the device must not be moved: tokens for another address, for another endpoint, for address 0 and with a damaged CRC5 get no answer; a SETUP whose data has a damaged CRC16 gets no handshake and is taken when sent again; data packets for other devices pass by; a data packet the host does not acknowledge is sent again with the same toggle; a transfer dropped half way for a new SETUP is forgotten; GET_STATUS and a string that does not exist are answered with STALL, and the next SETUP clears it; a request and a descriptor full of ones cross the wire with their stuffed bits; a bus reset puts the device back at address 0, and the old address is silent. The device's address in that round is 0x7f, so every token to it carries a stuffed bit.
 
+## A keyboard
+
+`fw/usb_kbd.s` is the same program with an interrupt endpoint (318 words): a boot-protocol HID keyboard. Three things were added.
+
+- **Endpoint 1 without a second lookup.** The bus thread tells its own tokens by one comparison with sixteen bits kept in a register: address, endpoint 0 and their CRC5. A token for endpoint 1 differs from that by the endpoint bit and by what that bit does to the CRC, and a CRC is linear, so the difference is the same number at every address: 0xB080. A token that is not for endpoint 0 is XORed with it and compared once more.
+- **A thread for the reports.** `kbd` takes eight bytes from the board's computer, stores them, and raises a flag; the bus thread answers IN on endpoint 1 with NAK while the flag is down and with the report while it is up, DATA0 and DATA1 in turn, and lowers the flag when the host acknowledges. Then `kbd` fetches the next. It is as slow on purpose as the request thread.
+- **Three more requests**: the HID report descriptor (asked of the interface), SET_IDLE and SET_PROTOCOL.
+
+`usb_keyboard` in `test/test.py`: two hosts, one with a fast clock and one with a slow one, enumerate the keyboard, read the 63-byte report descriptor, set the idle rate and poll endpoint 1 while the board types. What the host has typed is compared with what the board sent ("Moirai": twelve reports, 22 polls answered with NAK in between). The first host then goes through the same fourteen kinds of misbehaviour as above. sigrok's decoders report the descriptor, SET_IDLE and the twelve transfers on endpoint 1 byte for byte. With six more hosts (`USB_ROUNDS=6`): answers 4.90 to 5.42 bit times after the packet, the line-following delay at most 10 cycles behind where 11 is the limit, pin writes at most 12 of 15.
+
 ## Limits
 
-- Endpoint 0 only, 8-byte packets. No endpoint for data yet.
+- Endpoint 0 with 8-byte packets, and in the keyboard one interrupt IN endpoint. No OUT endpoint for data.
 - The inverted second half of a PID is not checked, nor the data toggle of what the host sends. The CRCs are.
-- Simulated against a model of a host, on the RTL. Not yet on the gate-level netlist, on an FPGA, or against a real host.
-- Needs latency 16 and a 60 MHz clock (48 MHz would be four cycles to the bit; not tried). The layout of 27 December reaches 72.5 MHz at the typical corner and 44.8 MHz at the slow one, so at 60 MHz this is for a typical chip at room temperature until the layout is faster.
+- Simulated against a model of a host: the device on the RTL and on the gate-level netlist of the layout (28 December), the keyboard on the RTL so far. Not on an FPGA, and not against a real host.
+- Needs latency 16 and a 60 MHz clock (48 MHz would be four cycles to the bit; not tried). The layout reaches 82.9 MHz at the typical corner and 52.7 MHz at the slow one (28 December, docs/LAYOUT.md), so at 60 MHz this is for a chip at typical or better conditions; at 125 C and 1.08 V it would have to run at 48 MHz, four cycles to the bit, which has not been tried.
 - The pull-up that announces a full-speed device (1.5 kΩ from D+ to 3.3 V) is outside the chip.

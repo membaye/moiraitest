@@ -258,15 +258,15 @@ class Host:
         s.addr = address
         return d
 
-def abuse(s, address, strings=True):
+def abuse(s, address, strings=True, other=1, desc=None):
     """What a device must put up with, after it has an address.  `s` is the Host.  Raises on the first thing
     the device gets wrong; returns the number of things tried."""
-    n = 0
+    n = 0; desc = desc or DESCRIPTORS; DEVICE = desc[0x0100]          # (other: an endpoint the device does not have)
     def expect(p, pid, what):
         if (p.pid if p else None) != pid: raise UsbError(f'{what}: expected {NAMES.get(pid, "silence")}, got {p}')
     get_dev = [0x80, 6, 0, 1, 0, 0, 18, 0]
     # tokens that are not ours: another address, another endpoint, a damaged CRC5
-    for bits, what in ((token_bits(IN, address ^ 1, 0), 'IN to the next address'), (token_bits(IN, address, 1), 'IN to endpoint 1'),
+    for bits, what in ((token_bits(IN, address ^ 1, 0), 'IN to the next address'), (token_bits(IN, address, other), f'IN to endpoint {other}'),
                        (token_bits(IN, address, 0)[:-1] + [1 - token_bits(IN, address, 0)[-1]], 'IN with a wrong CRC5'),
                        (token_bits(IN, 0, 0), 'IN to address 0')):
         if address == 0 and 'address 0' in what: continue
@@ -317,7 +317,7 @@ def abuse(s, address, strings=True):
     p = yield from s.setup(address, 0, [0x40, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00]); expect(p, ACK, 'a SETUP full of ones')
     if strings:
         d = yield from s.control_in(address, [0x80, 6, 3, 3, 9, 4, 255, 0], 255)
-        if d != DESCRIPTORS[0x0303]: raise UsbError(f'the descriptor full of ones came back as {d}')
+        if d != desc[0x0303]: raise UsbError(f'the descriptor full of ones came back as {d}')
     n += 1
     # a bus reset: the old address is forgotten, address 0 answers
     yield from s.reset(400); yield from s.sof()
@@ -346,11 +346,11 @@ class Bus:
         s.h.line.append((dp, dm, cd))
         return dp, dm
 
-def run_model(words, labels, script_of, n, lat=16, start='usb', frame=2, mem=None, DP=0, DM=1, nt=16, host=None, stop_when_done=True):
+def run_model(words, labels, script_of, n, lat=16, start='usb', frame=2, mem=None, DP=0, DM=1, nt=16, host=None, stop_when_done=True, tx=None):
     """The reference model closed around the bus.  Returns (host, bus, model, the pads per cycle)."""
     import golden
     h = host or Host(); bus = Bus(h, script_of(h))
-    g = golden.Golden(words, lat=lat, mem=mem, nt=nt)
+    g = golden.Golden(words, lat=lat, mem=mem, nt=nt, tx=tx)
     pads = []; cur = [0]
     it = g.run_until(0, n, lambda t: cur[0], {8: [(labels[start], frame)]})
     for T in range(n):
@@ -371,6 +371,52 @@ CONFIG = [9, 2, 18, 0, 1, 1, 0, 0x80, 50,       # one configuration, bus powered
 DESCRIPTORS = {0x0100: DEVICE, 0x0200: CONFIG, 0x0300: [4, 3, 0x09, 0x04],
                0x0301: string_desc('Moirai'), 0x0302: string_desc('Protocol emulator'),
                0x0303: [16, 3] + [0xff, 0xff, 0x7f, 0xff, 0xfe, 0xff, 0x3f, 0xfc, 0xff, 0xff, 0xff, 0xff, 0x00, 0xfd]}     # stuffing, every way
+
+# ---------------------------------------------------------------- a keyboard (fw/usb_kbd.s)
+HID_REPORT = [0x05, 0x01, 0x09, 0x06, 0xa1, 0x01,                                     # generic desktop, keyboard, application
+              0x05, 0x07, 0x19, 0xe0, 0x29, 0xe7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,   # eight modifier keys, a bit each
+              0x95, 0x01, 0x75, 0x08, 0x81, 0x01,                                     # a reserved byte
+              0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91, 0x02, 0x95, 0x01, 0x75, 0x03, 0x91, 0x01,   # five lamps
+              0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00,   # six keys
+              0xc0]                                                                   # the boot keyboard's report, 63 bytes
+KBD_DEVICE = [18, 1, 0x10, 0x01, 0, 0, 0, 8, 0x09, 0x12, 0x02, 0x00, 0x00, 0x01, 1, 2, 0, 1]
+KBD_CONFIG = [9, 2, 34, 0, 1, 1, 0, 0x80, 50,                       # one configuration, bus powered, 100 mA
+              9, 4, 0, 0, 1, 3, 1, 1, 0,                            # one interface: HID, boot, keyboard, one endpoint
+              9, 0x21, 0x11, 0x01, 0, 1, 0x22, len(HID_REPORT), 0,  # HID 1.11, one report descriptor
+              7, 5, 0x81, 3, 8, 0, 10]                              # endpoint 1 IN, interrupt, 8 bytes, asked every 10 ms
+KBD_DESCRIPTORS = {0x0100: KBD_DEVICE, 0x0200: KBD_CONFIG, 0x0300: [4, 3, 0x09, 0x04],
+                   0x0301: string_desc('Moirai'), 0x0302: string_desc('Keyboard'), 0x0303: DESCRIPTORS[0x0303], 0x2200: HID_REPORT}
+KEYS = {c: 4 + i for i, c in enumerate('abcdefghijklmnopqrstuvwxyz')}
+
+def key_reports(text):
+    """What a keyboard reports while `text` is typed: a key down, all keys up, for each letter."""
+    out = []
+    for ch in text: out += [[2 if ch.isupper() else 0, 0, KEYS[ch.lower()], 0, 0, 0, 0, 0], [0] * 8]
+    return out
+
+def typed(reports):
+    """And back: the text a host makes of those reports."""
+    inv = {v: k for k, v in KEYS.items()}
+    return ''.join(inv[r[2]].upper() if r[0] & 0x22 else inv[r[2]] for r in reports if r[2])
+
+def keyboard(s, address, n, tries=4000):
+    """What a host does with a keyboard after enumeration: reads the report descriptor, sets the idle rate, and
+    then asks endpoint 1 for reports until it has n.  `s` is the Host.  Returns (the descriptor, the reports,
+    how often the keyboard said NAK)."""
+    rd = yield from s.control_in(address, [0x81, 6, 0, 0x22, 0, 0, len(HID_REPORT), 0], len(HID_REPORT))
+    ok = yield from s.control_out(address, [0x21, 0x0a, 0, 0, 0, 0, 0, 0])
+    if not ok: raise UsbError('SET_IDLE refused')
+    got = []; tog = DATA0; naks = 0
+    for _ in range(tries):
+        if len(got) == n: break
+        p = yield from s.in_(address, 1)
+        if p is None: raise UsbError('IN on endpoint 1: no answer')
+        if p.pid == NAK: naks += 1; yield from s.idle(150); continue
+        if p.pid != tog: raise UsbError(f'endpoint 1: expected {NAMES[tog]}, got {p}')
+        if len(p.data) != 8: raise UsbError(f'endpoint 1: a report of {len(p.data)} bytes')
+        tog ^= DATA0 ^ DATA1; got.append(list(p.data))
+    else: raise UsbError(f'endpoint 1: {len(got)} of {n} reports after {tries} tries')
+    return rd, got, naks
 
 def image(desc=DESCRIPTORS, DIR=16, base=64, tokens=256):
     """Data memory for fw/usb_fs.s, as 16-bit halves: the directory at DIR, the descriptors after it, and at
