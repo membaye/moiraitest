@@ -8,7 +8,7 @@ See `docs/ISA.md` and `docs/TRACE.md`.
 
 ## How to test
 
-The host port is an SPI target (mode 0, SCK at most clk/8; write-only streams work at clk/4). First byte `{write, address[6:0]}`. Multi-byte values are sent most significant byte first.
+The host port is an SPI target (mode 0). Read at clk/10 or slower, 6 MHz with a 60 MHz clock: MISO changes three clocks after SCK falls, and at clk/8 that leaves the pad and the board one clock of the half period, which is too little to count on (in simulation, where wires take no time, clk/8 and clk/6 read correctly and clk/4 does not). Write-only streams work at clk/4. First byte `{write, address[6:0]}`. Multi-byte values are sent most significant byte first.
 
 | Address | Write | Read |
 |---|---|---|
