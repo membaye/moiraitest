@@ -4,15 +4,30 @@ Nothing here is a result on silicon. The layout that is submitted is the
 14-thread build: it passes the layout flow, the Tiny Tapeout precheck and the
 gate-level tests in CI, and runs at 106.1 MHz at the typical corner, 65.3 MHz
 at the slow one and 153.3 MHz at the fast one (28 December, the first section
-below). One layout is one draw: its four nearest neighbours came out between
-63.5 and 70.9 MHz at the slow corner, and the layout of the morning, at 62.2, had
-neighbours as low as 58.0.
+below). One layout is one draw: of its ten neighbours five came out between 65.3
+and 72.6 MHz at the slow corner, one at 58.5, one did not route and three did
+not finish in the time a job has (the first table below).
 This page records what each layout run measured, what was changed because of
 it, and how to run the next experiment. The newest runs are first.
 
 ![Floorplan, to scale](img/floorplan.svg)
 
 ## Runs 112 to 166, 28 December: what a layout's speed is made of, and 65 MHz at the slow corner
+
+**The neighbours of the evening's layout** (`92598fd`: 106.1 / 65.3 / 153.3 MHz, the layout on `main` on 29 December; sweep of 28 December, 22:30 UTC). Its own run on `main` reproduced it to the cell: 39,865 cells, 599,458 um2, precheck and all 30 gate-level tests passed.
+
+| variant | clock MHz typ / slow / fast | slack at the slow corner | hold at the fast corner | cells, um2 |
+|---|---|---|---|---|
+| `m75` (7 and 5 ns asked of repair, not 8 and 6) | 106.4 / 65.3 / 155.0 | +1.295 | +0.156 | 39,372, 590,206 |
+| `m97` (9 and 7 ns) | 111.4 / 70.2 / 154.8 | +2.356 | +0.146 | 40,305, 610,010 |
+| `hold10` (hold repair aiming at 0.10 and 0.05 ns) | 111.2 / 70.9 / 156.0 | +2.500 | +0.093 | 38,410, 575,829 |
+| `hold20` (0.20 and 0.15 ns) | 113.9 / 72.6 / 157.7 | +2.828 | +0.177 | 40,266, 606,191 |
+| `rc45` (wire capacitance assumed 45 % above the PDK's) | 110.0 / 70.9 / 163.3 | +2.503 | +0.125 | 40,071, 603,571 |
+| `d56` (placement density 56, not 58) | 93.1 / 58.5 / 136.0 | 4 endpoints short by 0.503 ns | +0.110 | 40,268, 610,223 |
+| `d60` (density 60) | not routed: 1,583 violations after the tenth pass of detailed routing, stopped by the watchdog | | | |
+| `rc25`, `t13`, `t12` | not finished: all three were still in timing repair or routing when the job's 330 minutes ran out | | | |
+
+Five of ten came out at or above the layout that was kept, one of them (`hold20`) 7 MHz above it at the slow corner with more hold margin as well. One misses 60 MHz at the slow corner, one does not route and three did not finish in the time a job has. So the settings are not the middle of a plateau: a little less placement density loses the slow corner and a little more loses the routing. What is on `main` is a layout that was measured, not a recipe that can be relied on to give it again after a change to the RTL; the next change gets its own layout and its own neighbours, and the time limit is part of the result.
 
 **The neighbours of the morning's layout.** The section below ends on six
 layouts between 61.0 and 62.2 MHz at the slow corner and calls the margin
