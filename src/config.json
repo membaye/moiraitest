@@ -143,7 +143,7 @@
   "//": "reported at all three by flow/report.py. The first routed layouts (26 December) measured, with",
   "//": "extracted wires, 67.7 MHz typical, 41.7 MHz slow (1.08 V, 125 C) and 102 MHz fast for 12 threads,",
   "//": "and 63.2 / 39.8 / 96.8 for 16. The 14-thread layout with the setup margins above meets 60 MHz at",
-  "//": "the slow corner by 0.3 ns; the check stays at the typical corner so that a variant which misses",
+  "//": "the slow corner by 1.3 ns (29 December); the check stays at the typical corner so that a variant which misses",
   "//": "the slow corner by a little still finishes and reports its numbers.",
   "//": "Hold stays enforced at all three: a hold failure cannot be cured after tape-out.",
   "SETUP_VIOLATION_CORNERS": ["*typ*"],
