@@ -1,6 +1,6 @@
 # Protocols
 
-Forty-seven so far, as programs: the chip has no logic for any of them. Twenty-six programs are assembly (`fw/`), twenty-nine are SystemVerilog compiled by `tools/mosv.py` (`sv/`); some protocols have both, and a few entries below are a device spoken to through a program that was already there (MIDI through the UART, a WS2801 string and a MAX7219 through SPI). Forty-four of the forty-seven are read by decoders nobody here wrote.
+Forty-eight so far, as programs: the chip has no logic for any of them. Twenty-seven programs are assembly (`fw/`), twenty-nine are SystemVerilog compiled by `tools/mosv.py` (`sv/`); some protocols have both, and a few entries below are a device spoken to through a program that was already there (MIDI through the UART, a WS2801 string and a MAX7219 through SPI). Forty-five of the forty-eight are read by decoders nobody here wrote.
 
 ## Judged by decoders written by others
 
@@ -86,13 +86,14 @@ These have had models written here from the start: a device or a monitor that pl
 | ARM Serial Wire Debug host | `fw/swd.s` | 111 | `swd_host` | `swd`: line reset, IDCODE 0x2ba01477, CTRL/STAT, SELECT |
 | JTAG controller | `fw/jtag.s` | 14 | `jtag_controller` | `jtag`: the IDCODE from the data register, the instruction register |
 | USB low speed: NRZI, stuffing, CRC16, clock recovery | `fw/usb_ls.s` | 94 | `usb_low_speed` | `usb_signalling`, `usb_packet`: three data packets |
+| SPI target that chip select can cut off, at 1.9 and at 5 MHz, and with a clock that stops between bytes | `fw/spi_target.s` | 16 | `spi_target` | `spi`: both directions byte for byte |
+| A 25-series SPI flash memory, emulated at 4 MHz: a kilobyte in data memory, READ from even and odd addresses, RDID, RDSR | `fw/flash.s` | 50 | `spi_flash_emulator` | `spi`, `spiflash`: the identification, the status, and every read with its address and bytes |
 
 ## Checked only against models written here
 
 | Protocol | Program | Words | Test | Why not sigrok |
 |---|---|---|---|---|
 | UART, full duplex (assembly) | `fw/uart.s` | 19 | `uart_full_duplex` | the SystemVerilog UART is decoded above |
-| SPI target that chip select can cut off, at 1.9 and at 5 MHz, and with a clock that stops between bytes | `fw/spi_target.s` | 16 | `spi_target` | `spi`: both directions byte for byte |
 | I2C target | `fw/i2c_target.s` | 39 | `i2c_target` | not wired in yet |
 | Quad SPI flash read | `fw/qspi.s` | 32 | `quad_spi_flash` | its decoder reads one data line |
 | 10BASE-T Ethernet: Manchester, preamble, FCS, 1518-byte frames | `fw/eth.s` | 88 | `ethernet_10base_t` | sigrok has no decoder |

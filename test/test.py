@@ -321,6 +321,46 @@ async def spi_target(dut):
         assert so is None or (so == [f'{x:02X}' for x in tx] and si == [f'{x:02X}' for x in rx]), (so, si)
     assert await c.flags() == 0x10
 
+@cocotb.test()
+async def spi_flash_emulator(dut):
+    """fw/flash.s: the chip as a 25-series SPI flash memory at 4 MHz, a kilobyte of it, kept in the data memory.  A
+    controller identifies it (RDID), asks whether it is busy (RDSR) and reads from even and odd addresses, one byte
+    and many; a command the part does not have is met with silence; a read is cut off by CS in the middle of a byte;
+    and the board's computer changes four bytes from the side, which the next read finds.  sigrok's SPI flash
+    decoder, told it is looking at a Macronix MX25L1605D, reads the same wires."""
+    R = random.Random(12); rom = [R.randrange(256) for _ in range(1024)]
+    c = Chip(dut); await c.start(lat=8); await c.trace_setup(split=256); L = await c.load('flash')
+    await c.mem_write(0, [rom[4 * i] << 8 | rom[4 * i + 1] | rom[4 * i + 2] << 24 | rom[4 * i + 3] << 16 for i in range(256)])
+    c.drive(3, 1); c.drive(0, 0); c.drive(1, 1); await c.go(L['flash']); await c.clk(60)
+    async def xfer(tx, n, hi=7, lo=8, cut=None):
+        """CS low, the bytes of tx, then n more with MOSI high; what MISO said during those n."""
+        c.drive(3, 0); await c.clk(20); r = []; k = 0
+        for j, b in enumerate(list(tx) + [0xff] * n):
+            v = 0
+            for i in range(7, -1, -1):
+                if cut is not None and k >= cut: break
+                c.drive(1, b >> i & 1); await c.clk(lo); v = v << 1 | c.pin(2); c.drive(0, 1); await c.clk(hi); c.drive(0, 0); k += 1
+            if j >= len(tx): r.append(v)
+        await c.clk(16); c.drive(3, 1); await c.clk(40); return r
+    c.tape = []
+    assert await xfer([0x9f], 3) == [0xc2, 0x20, 0x15]
+    assert await xfer([0x05], 2) == [0, 0]
+    reads = ((0, 5), (0x101, 4), (3, 9), (0x3f0, 16), (0x2aa, 1), (0x155, 1))
+    for a, n in reads: assert await xfer([3, 0, a >> 8, a & 255], n) == rom[a:a + n], hex(a)
+    tape, c.tape = c.tape, None
+    want = [f'Read data (addr 0x{a:06x}, {n} bytes): ' + ' '.join(f'{x:02x}' for x in rom[a:a + n]) for a, n in reads]
+    assert await xfer([0x06], 2) == [0xff, 0xff]                              # WREN: this part cannot be written, and says nothing
+    await xfer([3, 0, 0, 0x10], 4, cut=45)                                    # cut off in the middle of the second byte
+    assert await xfer([3, 0, 0, 0x10], 2) == rom[16:18]                       # and it starts clean
+    rom[0x20:0x24] = [0xde, 0xad, 0xbe, 0xef]; await c.mem_write(8, [0xdead | 0xbeef << 16])
+    assert await xfer([3, 0, 0, 0x1f], 6) == rom[0x1f:0x25]
+    assert await xfer([3, 0, 1, 0x00], 3, hi=6, lo=7) == rom[0x100:0x103]     # 4.6 MHz: one cycle to spare
+    fl = await c.flags(); assert fl & 0xE0 == 0, hex(fl)
+    seen = c.decode([0, 1, 2, 3], 'spi:clk=0:mosi=1:miso=2:cs=3:cpol=0:cpha=0,spiflash:chip=macronix_mx25l1605d', 'spiflash', tape=tape)
+    if seen is not None:
+        assert seen[1:4] == ['Manufacturer ID: 0xc2', 'Memory type: 0x20', 'Device ID: 0x15'] and 'No write operation in progress.' in seen, seen[:8]
+        assert [x for x in seen if x.startswith('Read data (addr')] == want, [x for x in seen if x.startswith('Read data (addr')]
+
 class I2CMaster:
     def __init__(s, c, h): s.c, s.h = c, h
     async def low(s, k): s.c.drive(k, 0); await s.c.clk(s.h)
