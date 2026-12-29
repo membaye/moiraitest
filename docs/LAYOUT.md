@@ -14,6 +14,14 @@ it, and how to run the next experiment. The newest runs are first.
 
 ## Runs 112 to 166, 28 December: what a layout's speed is made of, and 65 MHz at the slow corner
 
+**The power grid of the finished layout** (29 December; the layout on `main`). The flow's own check of the power grid runs before the step that extends the stripes over the two memories, so it reports the memories as unconnected and its result is set aside (`ERROR_ON_PDN_VIOLATIONS` 0, `RUN_IRDROP_REPORT` false). The `gds` workflow now asks OpenROAD the same question of the finished layout (`flow/power_grid.tcl`, step "Power grid"):
+
+- **Ground (VGND): every shape is connected.**
+- **Supply (VPWR): no shape is unconnected**, but the check does not pass: it calls 34 boxes "shorts", 17 on each memory, all on Metal4. `flow/power_grid.py` places each box in the macro's LEF: every one is where a stripe crosses the 6.6 um between the macro's `VDD!` pin and its `VDDARRAY!` pin in one supply column, and the LEF has a blockage there, which is all the check can see.
+- What is under that blockage the layout of the macro itself says (`flow/macro_peek.py`, the `peek` workflow, KLayout on the PDK's GDS): **in all 32 columns that have a `VDD!` pin below and a `VDDARRAY!` pin above, the macro has neither Metal4 nor a via down from Metal4 in the gap.** A stripe that crosses it joins the two pins, which are both meant to be on VPWR (`PDN_MACRO_CONNECTIONS`), and touches nothing else.
+
+So every power shape is connected and the 34 complaints are the stripes doing what they are for. This is connectivity, not voltage drop: OpenROAD will not compute a drop while its check fails, and none has been computed. The stripe script is another entrant's (`odb_stripes.py`, credited in its header).
+
 **The neighbours of the evening's layout** (`92598fd`: 106.1 / 65.3 / 153.3 MHz, the layout on `main` on 29 December; sweep of 28 December, 22:30 UTC). Its own run on `main` reproduced it to the cell: 39,865 cells, 599,458 um2, precheck and all 30 gate-level tests passed.
 
 | variant | clock MHz typ / slow / fast | slack at the slow corner | hold at the fast corner | cells, um2 |

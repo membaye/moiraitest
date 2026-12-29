@@ -1,0 +1,26 @@
+name: peek
+# A look into the memory macro's layout, where the power stripes cross it (flow/macro_peek.py).  Runs on a push
+# to the branch `peek` or by hand; it builds nothing.
+on:
+  push:
+    branches: [peek]
+  workflow_dispatch:
+jobs:
+  peek:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: PDK and KLayout
+        run: |
+          pip install -q ciel klayout 2>&1 | tail -1 || true
+          ciel ls-remote --pdk-family ihp-sg13 2>&1 | head -5 || true
+          v=$(ciel ls-remote --pdk-family ihp-sg13 2>/dev/null | grep -o 'e73adb40[0-9a-f]*' | head -1)
+          echo "version: '$v'"
+          ciel enable --pdk-family ihp-sg13 "$v" 2>&1 | tail -3 || ciel enable --help | head -40
+          find "$HOME/.ciel" -name 'RM_IHPSG13_1P_512x32_c2_bm_bist.*' | grep cmos5l
+      - name: The macro where the stripes cross it
+        run: |
+          gds=$(find "$HOME/.ciel" -name 'RM_IHPSG13_1P_512x32_c2_bm_bist.gds' | grep cmos5l | head -1)
+          echo "MACRO: $gds"
+          lef=$(find "$HOME/.ciel" -name 'RM_IHPSG13_1P_512x32_c2_bm_bist.lef' | grep cmos5l | head -1)
+          [ -n "$gds" ] && python3 flow/macro_peek.py "$gds" "$lef" || echo "MACRO: no layout of the macro found"
