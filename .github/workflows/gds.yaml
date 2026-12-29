@@ -33,6 +33,20 @@ jobs:
           if [ -f watchdog.txt ]; then (echo "> $(cat watchdog.txt)"; echo) | tee -a "$GITHUB_STEP_SUMMARY"; fi
           python3 flow/report.py runs/wokwi --label gds --out flow_report | tee -a "$GITHUB_STEP_SUMMARY" || true
 
+      # Is every power shape connected in the finished layout, the memories included?  (flow/power_grid.tcl)
+      # The flow asks before the stripes are extended over the memories; this asks after.  It cannot fail the job.
+      - name: Power grid
+        if: always()
+        continue-on-error: true
+        run: |
+          odb=$(ls runs/wokwi/final/odb/*.odb 2>/dev/null | head -1)
+          img=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -m1 librelane || true)
+          if [ -z "$odb" ] || [ -z "$img" ]; then echo "POWER GRID: not checked (layout database '$odb', image '$img')"; exit 0; fi
+          docker run --rm -v "$PWD":/work -w /work -e ODB="$odb" "$img" sh -c 'openroad -exit -no_splash flow/power_grid.tcl' > power_grid.log 2>&1 || true
+          grep -c "PSM-0038" power_grid.log | sed 's/^/POWER GRID: shapes reported unconnected (PSM-0038): /' || true
+          grep "POWER GRID\|PSM-00[0-9]*\] [A-Z]\|Error\|ERROR\|not found" power_grid.log | sort | uniq -c | head -20 || true
+          for f in power_grid_VPWR.txt power_grid_VGND.txt; do [ -s $f ] && { echo "== $f"; head -12 $f; } || true; done
+          (echo '### Power grid of the finished layout'; echo '```'; grep "POWER GRID" power_grid.log || tail -5 power_grid.log; echo '```') >> "$GITHUB_STEP_SUMMARY"
       # Which registers the slowest routed paths run between, and what they are made of (tools/paths.py).
       - name: Timing paths
         if: always()
