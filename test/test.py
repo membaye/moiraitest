@@ -295,20 +295,30 @@ async def spi_at_10_mhz(dut):
 
 @cocotb.test()
 async def spi_target(dut):
-    c = Chip(dut); await c.start(lat=9); L = await c.load('spi_target'); H = 16
+    """fw/spi_target.s as the test always ran it (1.9 MHz, latency 9), then at 5 MHz with latency 6: each bit is on the
+    line ten cycles after the rising edge before it, two cycles ahead of the edge that reads it.  Then with a clock
+    that stops between bytes and has short high and long low halves."""
+    c = Chip(dut); await c.start(lat=9); L = await c.load('spi_target'); R = random.Random(11)
     c.drive(3, 1); c.drive(0, 0); await c.go(L['target']); await c.clk(60)
-    async def burst(tx, nbits=None):
-        c.drive(3, 0); await c.clk(2 * H); r = 0; k = 0
+    async def burst(tx, hi, lo, nbits=None, gap=0):
+        c.drive(3, 0); await c.clk(20); r = 0; k = 0
         for b in tx:
             for i in range(7, -1, -1):
                 if nbits is not None and k >= nbits: break
-                c.drive(1, b >> i & 1); await c.clk(H); r = r << 1 | c.pin(2); c.drive(0, 1); await c.clk(H); c.drive(0, 0); k += 1
-        await c.clk(H); c.drive(3, 1); await c.clk(3 * H); return r
-    await c.send(0, [0xDE, 0xAD, 0xBE]); assert await burst([0x12, 0x34, 0x56]) == 0xDEADBE
-    assert await c.recv(0, 3) == [0x12, 0x34, 0x56]
-    await burst([0xff], nbits=3)                                            # abandoned after three clocks
-    await c.send(0, [0x77]); assert await burst([0x9A]) == 0x77             # and it starts clean
-    assert await c.recv(0, 1) == [0x9A]
+                c.drive(1, b >> i & 1); await c.clk(lo); r = r << 1 | c.pin(2); c.drive(0, 1); await c.clk(hi); c.drive(0, 0); k += 1
+            await c.clk(gap)
+        await c.clk(16); c.drive(3, 1); await c.clk(48); return r
+    for lat, hi, lo, gap in ((9, 16, 16, 0), (6, 6, 6, 0), (6, 3, 9, 7)):
+        await c.wr(1, [lat]); c.lat = lat; await c.clk(40)
+        await c.send(0, [0xDE, 0xAD, 0xBE]); assert await burst([0x12, 0x34, 0x56], hi, lo, gap=gap) == 0xDEADBE
+        assert await c.recv(0, 3) == [0x12, 0x34, 0x56]
+        await burst([0xff], hi, lo, nbits=3)                                    # abandoned after three clocks
+        await c.send(0, [0x77]); assert await burst([0x9A], hi, lo) == 0x77     # and it starts clean
+        assert await c.recv(0, 1) == [0x9A]
+        tx = [R.randrange(256) for _ in range(12)]; rx = [R.randrange(256) for _ in range(12)]
+        await c.send(0, rx); c.tape = []; assert await burst(tx, hi, lo, gap=gap) == int.from_bytes(bytes(rx), 'big'); assert await c.recv(0, 12) == tx
+        so, si = (c.decode([0, 1, 2, 3], 'spi:clk=0:mosi=1:miso=2:cs=3:cpol=0:cpha=0', 'spi=' + x) for x in ('mosi-data', 'miso-data')); c.tape = None
+        assert so is None or (so == [f'{x:02X}' for x in tx] and si == [f'{x:02X}' for x in rx]), (so, si)
     assert await c.flags() == 0x10
 
 class I2CMaster:
@@ -855,7 +865,9 @@ async def usb_keyboard(dut):
     enumerates it, reads its HID report descriptor, sets the idle rate and then asks endpoint 1 for key reports,
     which the board's computer hands the chip one at a time while the host is already asking (NAK until one is
     there, DATA0 and DATA1 in turn, each acknowledged).  What the host has typed at the end is compared with what
-    the board sent.  Two hosts, one with a fast clock and one with a slow one; the first then misbehaves in the
+    the board sent.  In between the host sets the keyboard's lamps five times (SET_REPORT: a control transfer with
+    data from the host; once the byte is damaged on its first try, once it comes two bit times after the SETUP), and
+    the board's computer must be handed exactly those five bytes.  Two hosts, one with a fast clock and one with a slow one; the first then misbehaves in the
     fourteen ways of usb.abuse; and sigrok's USB decoders read the same wires."""
     import usb, sigrok
     c = Chip(dut); await c.start(lat=16); L = await c.load('usb_kbd')
@@ -865,12 +877,12 @@ async def usb_keyboard(dut):
     rr = random.Random(11)                                           # USB_ROUNDS=n: n more hosts, each with its own clock, skew and pauses
     rounds += [(5 + rr.uniform(-0.0125, 0.0125), rr.uniform(-0.8, 0.8), 20 + i, rr.randrange(1, 128), 'cut', False) for i in range(int(os.environ.get('USB_ROUNDS', 0)))]
     for period, skew, seed, addr, text, hostile in rounds:
-        reports = usb.key_reports(text)
+        reports = usb.key_reports(text); lamps = [1, 3, 0xff, 0, 2][:len(reports) // 2 + 1]
         await c.kill(); c.drive(0, 1); c.drive(1, 0); await c.clk(30)
         h = usb.Host(period=period, skew=skew, seed=seed); err = []
         def script():
             d = yield from h.enumerate(address=addr)
-            k = yield from usb.keyboard(h, addr, len(reports))
+            k = yield from usb.keyboard(h, addr, len(reports), lamps=lamps)
             return d, k, ((yield from usb.abuse(h, addr, other=2, desc=usb.KBD_DESCRIPTORS)) if hostile else 0)
         bus = usb.Bus(h, script())
         def wire():
@@ -895,6 +907,7 @@ async def usb_keyboard(dut):
         assert tried == (14 if hostile else 0), tried
         assert d['device'] == usb.KBD_DEVICE and d['config'] == usb.KBD_CONFIG and rd == usb.HID_REPORT, (d, rd)
         assert got == reports and usb.typed(got) == text, got
+        assert await c.recv(1, len(lamps)) == lamps; await c.poll(); assert c.q[1] == [], c.q[1]      # the lamps: those bytes and no others
         fl = await c.flags(); lag = await c.lag()
         assert fl & 0xEF == 1, f'flags {fl:02x}'                    # configured, and never late
         assert lag <= 24, lag
@@ -903,11 +916,13 @@ async def usb_keyboard(dut):
         else:
             assert f'SETUP in: [ 81 06 00 22 00 00 3F 00 ][ {hx(usb.HID_REPORT)} ] : ACK' in seen, seen[-16:]
             assert 'SETUP out: [ 21 0A 00 00 00 00 00 00 ][ ] : ACK' in seen, seen[-16:]
+            assert [x for x in seen if x.startswith('SETUP out: [ 21 09')] == [f'SETUP out: [ 21 09 00 02 00 00 01 00 ][ {v:02X} ] : ACK' for v in lamps], seen
             ints = [x for x in seen if x.startswith('BULK in')]      # (on the wire an interrupt transfer is a bulk one)
             assert ints[:len(reports)] == [f'BULK in: [ {hx(r)} ] : ACK' for r in reports], ints[:len(reports)]   # (more follow while the host misbehaves)
         dut._log.info(f'USB keyboard: host bit {period} cycles; it typed {usb.typed(got)!r} from {len(got)} reports; endpoint 1 said NAK {naks} times; {len(h.turns)} answers, turn-around {min(h.turns):.2f} to {max(h.turns):.2f} bit times, largest lag {lag}' + (f'; {tried} kinds of misbehaviour survived' if tried else ''))
         if getattr(c, 'margin', None):
             dut._log.info('  ' + '; '.join(f'{k}: {v[0]} (thread {v[1]}, word {v[2]:#x})' for k, v in c.margin.items()))
+            if os.environ.get('TRAIL'): dut._log.info('  TRAIL ' + ' | '.join(f"{k.split()[0]} at {v[3]}: " + ' '.join(f'{t}:{pc:x}@{l}' for t, pc, l in v[4]) for k, v in c.margin.items()))
             c.margin = {}
 
 @cocotb.test()

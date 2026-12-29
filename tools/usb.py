@@ -216,10 +216,31 @@ class Host:
             s.naks += 1; yield from s.idle(20)
         if p.pid != ACK: raise UsbError(f'status OUT: answered {p}')
         return data[:length] if len(data) > length else data
-    def control_out(s, addr, req, tries=400):
-        """A control write without data: SETUP, then a zero-length IN as status."""
+    def control_out(s, addr, req, tries=400, data=(), mps=8, damaged=False, hurry=False):
+        """A control write: SETUP, the data if there is any (OUT, DATA1 first), then a zero-length IN as status.
+        damaged: each data packet goes out once with a wrong CRC16 first, and must not be acknowledged.
+        hurry: the data follows the SETUP as soon as the specification allows."""
+        tog = DATA1; gap = s.gap
+        if hurry: s.gap = (2.0, 2.2)
         p = yield from s.setup(addr, 0, req)
         if p is None or p.pid != ACK: raise UsbError(f'SETUP {bytes(req).hex()}: answered {p}')
+        for i in range(0, len(data), mps):
+            part = list(data[i:i + mps])
+            if damaged:
+                bits = data_bits(tog, part); bits[-3] ^= 1
+                yield from s.send(token_bits(OUT, addr, 0), f'OUT {addr}.0'); yield from s.gap_()
+                yield from s.send(bits, f'{NAMES[tog]} with a wrong CRC16'); p = yield from s.receive('damaged data')
+                if p is not None: raise UsbError(f'data with a wrong CRC16 was answered with {p}')
+                yield from s.gap_()
+            for _ in range(tries):
+                p = yield from s.out(addr, 0, tog, part)
+                if p is None: raise UsbError('data OUT: no answer')
+                if p.pid != NAK: break
+                s.naks += 1; yield from s.idle(20)
+            if p.pid == STALL: s.gap = gap; return False
+            if p.pid != ACK: raise UsbError(f'data OUT: answered {p}')
+            tog ^= DATA0 ^ DATA1
+        s.gap = gap
         for _ in range(tries):
             p = yield from s.in_(addr, 0)
             if p is None: raise UsbError('status IN: no answer')
@@ -399,15 +420,21 @@ def typed(reports):
     inv = {v: k for k, v in KEYS.items()}
     return ''.join(inv[r[2]].upper() if r[0] & 0x22 else inv[r[2]] for r in reports if r[2])
 
-def keyboard(s, address, n, tries=4000):
+def keyboard(s, address, n, tries=4000, lamps=()):
     """What a host does with a keyboard after enumeration: reads the report descriptor, sets the idle rate, and
     then asks endpoint 1 for reports until it has n.  `s` is the Host.  Returns (the descriptor, the reports,
-    how often the keyboard said NAK)."""
+    how often the keyboard said NAK).  lamps: bytes it sends in between, one SET_REPORT each (Num Lock is bit 0,
+    Caps Lock bit 1, Scroll Lock bit 2): the first when the idle rate is set, then one after every second report,
+    the second of them damaged on its first try and the third hard on the heels of its SETUP."""
     rd = yield from s.control_in(address, [0x81, 6, 0, 0x22, 0, 0, len(HID_REPORT), 0], len(HID_REPORT))
     ok = yield from s.control_out(address, [0x21, 0x0a, 0, 0, 0, 0, 0, 0])
     if not ok: raise UsbError('SET_IDLE refused')
-    got = []; tog = DATA0; naks = 0
+    got = []; tog = DATA0; naks = 0; lamps = list(lamps); sent = 0
     for _ in range(tries):
+        if lamps and len(got) >= 2 * sent:
+            ok = yield from s.control_out(address, [0x21, 0x09, 0, 2, 0, 0, 1, 0], data=[lamps.pop(0)], damaged=sent == 1, hurry=sent == 2)
+            if not ok: raise UsbError('SET_REPORT refused')
+            sent += 1; continue
         if len(got) == n: break
         p = yield from s.in_(address, 1)
         if p is None: raise UsbError('IN on endpoint 1: no answer')

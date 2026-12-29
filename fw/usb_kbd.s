@@ -3,8 +3,10 @@
 // It answers a host by itself: SETUP, IN and OUT on endpoint 0, the standard requests of
 // enumeration (GET_DESCRIPTOR, also of the HID report descriptor, SET_ADDRESS, SET_CONFIGURATION,
 // SET_IDLE and SET_PROTOCOL), with the descriptors in data memory where the host computer of the
-// board put them; and IN on endpoint 1, where the host asks for key reports.  Start `usb` in
-// frame 2, latency 16.  ch0 = key reports, eight bytes each (modifiers, 0, up to six keys).
+// board put them; IN on endpoint 0x81, where the host asks for key reports; and SET_REPORT, with
+// which the host sets the keyboard's lamps: a control transfer whose data comes from the host.
+// Start `usb` in frame 2, latency 16.  ch0 = key reports to the chip, eight bytes each (modifiers,
+// 0, up to six keys).  ch1 = the lamps, from the chip: a byte each time the host sets them.
 //
 //   bus   one thread reads every packet and answers it.  Two instructions to the bit:
 //         `in ... #r7 sync` samples, feeds NRZI, the run of ones and the CRC, and re-centres the
@@ -26,14 +28,16 @@
 //   g2 1 = a SETUP has arrived, 2 = bus reset   g3 the token that names us: address, endpoint 0
 //   and their CRC5, as the sixteen bits arrive   g4 where the armed packet's data is   g5 its sync and PID
 //   g6 1 = a key report is waiting for the host
-// Data memory, in halves:  0.. the last data packet for us   12.. the key report   16.. directory: key (wValue), address,
-//   length in bytes, ...; ends with a key of 0xffff.   256.. that token for each of the 128 addresses.
+// Data memory, in halves:  1.. the last SETUP   7.. the last data packet after an OUT   12.. the key report
+//   16.. directory: key (wValue), address, length in bytes, ...; ends with a key of 0xffff.
+//   256.. that token for each of the 128 addresses.
 // tools/usb.py builds the image.
 // Not checked: the second, inverted half of a PID, and the data toggle of what the host sends.
 .pin DP 0
 .pin DM 1
 .pin SE0 24                 // high when both lines are low, two cycles running
-.equ RXBUF 0
+.equ RXBUF 1                 // a SETUP's eight bytes go here, and what follows an OUT goes to OUTBUF: the bus thread
+.equ OUTBUF 7                // remembers which token it saw as the place for its data (r5), so neither can spoil the other
 .equ DIR 16
 .equ TOKENS 256
 .equ TOKEN0 0x1000           // address 0, endpoint 0, CRC5 00010
@@ -75,7 +79,7 @@ hunt:   in   DP, r0, nrzi run            #BIT        // the sync: every bit an e
         jt   p101
         in   DP, r0, nrzi run            #r7 sync
         jt   tin
-        ldi  r3, 2                                   // 0001: OUT
+        ldi  r3, OUTBUF                              // 0001: OUT
 tso:    setn 4
         in   DP, r0, nrzi run            #r7 sync loop0    // the PID once more, inverted
         setn 16
@@ -88,10 +92,10 @@ tki:    in   DP, r0, nrzi run            #r7 sync loop1    // address, endpoint,
         jmp  rest                        // the data packet that follows is ours
 tks:    in   DP, r1, nrzi run hold       #r7 sync    // a stuffed zero
         jmp  tki
-p101:   in   DP, r0, nrzi run            #r7 sync
+p101:   ldi  r3, RXBUF                               // (said here, where there is a cycle to spare)
+        in   DP, r0, nrzi run            #r7 sync
         jnt  skip                                    // 0101: start of frame
-        ldi  r3, 1                                   // 1101: SETUP
-        jmp  tso
+        jmp  tso                                     // 1101: SETUP
 tin:    setn 4                                       // 1001: IN
         in   DP, r0, nrzi run            #r7 sync loop0
         setn 16
@@ -153,9 +157,9 @@ pdata:  jhi  SE0, reset                              // xx11: DATA0 or DATA1, if
         crchi r1
         teq  r1, r4
         jnt  bad1
-        teq  r5, 1
+        teq  r5, RXBUF
         ldi  r5, 0
-        jnt  ack                         // OUT data: the status stage of a read
+        jnt  ack                         // OUT data: the status stage of a read, or the data of a write
         ldi  g1, 0                       // SETUP data: a new request ends whatever was going on
         ldi  g2, 1
 ack:    ldi  r1, 0xd280
@@ -166,8 +170,7 @@ rd:     nop                              #10         // a new thread starts some
         polyh r2
         crc1
         in   DP, r1, nrzi run hold       #r7 sync    // bits 5 to 7 count towards a run of ones
-        ldi  r2, RXBUF
-        seek r2
+        seek r3                                      // where this kind of packet goes
         in   DP, r1, nrzi run hold       #r7 sync
         in   DP, r1, nrzi run hold       #r7 sync
         setn 16                                      // a SETUP is eight bytes and a CRC: five words, written
@@ -273,10 +276,10 @@ send1:  mov  r1, r6
 kbd:    nop                              #SLOW
 knext:  ldi  r1, RPT
         seek r1                          #SLOW
-        ldi  r2, 4
-kw:     pop  r0, 3                               // (channel 0 as seen from frame 3)
+        mov  r2, 4                       #SLOW
+kw:     pop  r0, 3                       #SLOW   // (channel 0 as seen from frame 3)
         and  r0, 0xff                    #SLOW
-        pop  r1, 3
+        pop  r1, 3                       #SLOW
         shl  r1, 8                       #SLOW
         or   r0, r1                      #SLOW
         tput r0                          #SLOW
@@ -285,9 +288,8 @@ kw:     pop  r0, 3                               // (channel 0 as seen from fram
 kwait:  jnz  g6, kwait                   #SLOW
         jmp  knext
 
-// ---- the requests.  Never more than two instructions at one instant.
-ctl:    jnz  g2, req                     #SLOW
-        jmp  ctl
+// ---- the requests.  Never more than two instructions at one instant, and one while there is nothing to do.
+ctl:    jz   g2, ctl                     #SLOW
 req:    mov  r0, g2
         ldi  g2, 0
         jb0  r0, req1                    #SLOW
@@ -316,6 +318,9 @@ req1:   ldi  r0, RXBUF
         ldi  r0, 0x0b21                          // SET_PROTOCOL: yes
         teq  r1, r0                      #SLOW
         jt   seti                        #SLOW
+        ldi  r0, 0x0921                          // SET_REPORT: the lamps
+        teq  r1, r0                      #SLOW
+        jt   setr                        #SLOW
 stall:  jnz  g2, req
         ldi  g1, 2                               // not supported: STALL until the next SETUP
         jmp  ctl
@@ -363,6 +368,12 @@ setc:   call r3, empty                   #SLOW
         sig  1                           #SLOW   // configured: tell the board's computer
         jmp  ctl
 seti:   call r3, empty                   #SLOW
+        jmp  ctl
+setr:   call r3, empty                   #SLOW   // the host sends its byte and then asks how that went.  When it has
+        ldi  r0, OUTBUF                          // been told, the byte is in memory: the bus thread took it, whenever
+        seek r0                          #SLOW   // it came, and this thread never had to hurry
+        tget r1                          #SLOW
+        push r1, 3                       #SLOW   // to the board's computer (channel 1 as seen from frame 2)
         jmp  ctl
 empty:  ldi  g0, 0
         ldi  r5, 0x4b80

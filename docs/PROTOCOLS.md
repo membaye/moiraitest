@@ -45,7 +45,7 @@ sigrok's protocol decoders were made for logic analysers and know nothing of thi
 | FlexRay, 10 Mbit/s (six clock cycles to the bit): two frames, each with the 24-bit CRC the chip computes | `fw/flexray.s` | 40 | real speed | `flexray` |
 | Parallel port: eight data lines and a strobe, 5 MHz | `fw/parallel.s` | 6 | real speed | `parallel` |
 | USB 2.0 full speed, a device a host can enumerate | `fw/usb_fs.s` | 264 | real speed | `usb_signalling`, `usb_packet`, `usb_request` ([USB.md](USB.md)) |
-| The same as a keyboard: an interrupt endpoint, HID report descriptor, key reports from the board | `fw/usb_kbd.s` | 318 | real speed | `usb_signalling`, `usb_packet`, `usb_request` |
+| The same as a keyboard: an interrupt endpoint, HID report descriptor, key reports from the board, lamps set by the host | `fw/usb_kbd.s` | 325 | real speed | `usb_signalling`, `usb_packet`, `usb_request` |
 
 "Run at": a slow protocol is run faster than life in the test, or one frame would be millions of clock cycles. The program's time unit is a parameter; the test makes it small and tells sigrok a sample rate at which the same waveform is the real speed again. On a board the parameter keeps its default. All of these were added or first decoded on 28 December with `src/` untouched. With the eight in the next table, sigrok reads 44 of the 47 protocols.
 
@@ -92,7 +92,7 @@ These have had models written here from the start: a device or a monitor that pl
 | Protocol | Program | Words | Test | Why not sigrok |
 |---|---|---|---|---|
 | UART, full duplex (assembly) | `fw/uart.s` | 19 | `uart_full_duplex` | the SystemVerilog UART is decoded above |
-| SPI target that chip select can cut off | `fw/spi_target.s` | 13 | `spi_target` | not wired in yet |
+| SPI target that chip select can cut off, at 1.9 and at 5 MHz, and with a clock that stops between bytes | `fw/spi_target.s` | 16 | `spi_target` | `spi`: both directions byte for byte |
 | I2C target | `fw/i2c_target.s` | 39 | `i2c_target` | not wired in yet |
 | Quad SPI flash read | `fw/qspi.s` | 32 | `quad_spi_flash` | its decoder reads one data line |
 | 10BASE-T Ethernet: Manchester, preamble, FCS, 1518-byte frames | `fw/eth.s` | 88 | `ethernet_10base_t` | sigrok has no decoder |
