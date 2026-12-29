@@ -95,7 +95,7 @@ These have had models written here from the start: a device or a monitor that pl
 |---|---|---|---|---|
 | UART, full duplex (assembly); at 6 and 8.57 Mbaud both ways at once, at 12 Mbaud one way at a time | `fw/uart.s` | 19 | `uart_full_duplex`, `uart_fast` | the SystemVerilog UART is decoded above |
 | I2C target | `fw/i2c_target.s` | 39 | `i2c_target` | not wired in yet |
-| Quad SPI flash read | `fw/qspi.s` | 32 | `quad_spi_flash` | its decoder reads one data line |
+| Quad SPI flash read at 10 MHz, 40 Mbit/s: each four bits are read three clocks after the edge that asked for them | `fw/qspi.s` | 36 | `quad_spi_flash` | its decoder reads one data line |
 | 10BASE-T Ethernet: Manchester, preamble, FCS, 1518-byte frames | `fw/eth.s` | 88 | `ethernet_10base_t` | sigrok has no decoder |
 | PS/2 host, both directions | `fw/ps2.s` | 41 | `ps2_host` | its decoder counts the host holding the clock low as a bit |
 | DShot600 | `sv/dshot.sv` | 27 | `four_more_from_systemverilog` | sigrok has no decoder |

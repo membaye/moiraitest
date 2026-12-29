@@ -184,7 +184,12 @@ therefore run ahead of a thread that should have gone first.
 **Catching up** (`step_ok`). A thread that steps to a time already in the
 past, when nobody else is ready, is by definition next, and runs on without a
 gap. This is what lets a thread that fell behind catch up at one instruction
-per cycle.
+per cycle. It holds for a delay written as a number and for an edge found in
+the history. After a delay taken from a register the thread is put away and
+chosen again, three cycles later at the earliest: a loop that must run at a
+few cycles to the bit writes its delays as numbers (`fw/spi_fast.s`,
+`fw/qspi.s`), and one that cannot (the USB device's `#r7 sync`) has exactly
+as many cycles as it needs.
 
 **Retry.** An instruction that needs the data memory or the trace port while
 it is busy has no effect and is fetched again. Its thread keeps the pipeline,

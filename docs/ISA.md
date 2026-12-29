@@ -14,7 +14,7 @@ Every instruction has an **effect**, which happens at the thread's logical time 
 |---|---|
 | (none) | stay at the same instant |
 | `#n` | `t += n`, 0 to 127 |
-| `#rN` `#rN/2` `#rN/4` `#rN*1.5` | `t +=` register |
+| `#rN` `#rN/2` `#rN/4` `#rN*1.5` | `t +=` register. (A thread that is behind catches up after `#n`, one instruction per cycle; after `#rN` it is always put away and chosen again, three cycles at least) |
 | `#rN sync` | a bit clock that follows the line: `t +=` register, unless the pin of this instruction changed during the last bit time before `t`; then `t` = that change + 1.5 × register |
 | `@pos p` `@neg p` `@any p` | `t` = time of the next edge strictly after `t` |
 | `@hi p` `@lo p` | `t` = first time at or after `t` with that level |

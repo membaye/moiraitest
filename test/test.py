@@ -743,9 +743,10 @@ async def host_read_while_the_trace_is_busy(dut):
 
 @cocotb.test()
 async def quad_spi_flash(dut):
-    """Four data lines at once: a fast read (6Bh) from a quad SPI flash model."""
-    c = Chip(dut); await c.start(lat=14); L = await c.load('qspi'); R = random.Random(4)
-    mem = [R.randrange(256) for _ in range(64)]; st = dict(p=(0, 1), n=0, cmd=0, addr=0)
+    """Four data lines at once: a fast read (6Bh) from a quad SPI flash model, at 10 MHz (40 Mbit/s): six cycles to the
+    clock, and each four bits read three clocks after the edge that asked for them."""
+    c = Chip(dut); await c.start(lat=11); L = await c.load('qspi'); R = random.Random(4)
+    mem = [R.randrange(256) for _ in range(64)]; st = dict(p=(0, 1), n=0, cmd=0, addr=0); edges = []
     def flash():
         sck, cs, io0 = c.chip >> 4 & 1, c.chip >> 5 & 1, c.bus & 1; p, pcs = st['p']; st['p'] = (sck, cs)
         if cs:
@@ -755,12 +756,15 @@ async def quad_spi_flash(dut):
             if st['n'] < 8: st['cmd'] = st['cmd'] << 1 | io0
             elif st['n'] < 32: st['addr'] = st['addr'] << 1 | io0
             st['n'] += 1
+            if st['n'] > 32: edges.append(c.cyc)                              # the dummy clocks and the data
         if p and not sck and st['n'] >= 40 and st['cmd'] == 0x6B:
             k = st['n'] - 40; b = mem[(st['addr'] + k // 2) % 64]; nib = b & 15 if k & 1 else b >> 4
             for i in range(4): c.drive(i, nib >> i & 1)
     c.hooks = [flash]; await c.go(L['qspi']); await c.clk(60)
     await c.send(0, [9, 0, 0, 5]); assert await c.recv(0, 9) == mem[5:14]
+    assert len(edges) == 8 + 3 + 2 * 9 and {b - a for a, b in zip(edges, edges[1:])} == {6}, edges    # 10 MHz, without a pause
     await c.clk(100); await c.send(0, [3, 0, 0, 0x3e]); assert await c.recv(0, 3) == [mem[62], mem[63], mem[0]]
+    await c.clk(100); await c.send(0, [200, 0, 0, 0x11]); assert await c.recv(0, 200) == [mem[(0x11 + i) % 64] for i in range(200)]
     assert (await c.flags()) & 0xE0 == 0
 
 class Tap:

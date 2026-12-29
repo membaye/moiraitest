@@ -113,7 +113,7 @@ Counted plainly: of the 40, lockstep caught 26 and the proofs two more; nine can
 | `spi_flash_emulator` | a 25-series SPI flash memory backed by data memory, at 4 MHz: identification, status, reads from even and odd addresses, a read cut off by CS, the host changing bytes beside it |
 | `uart_fast` | the UART at 6 and 8.57 Mbaud with both directions back to back, and at 12 Mbaud one way at a time; the sender's clock up to 1.6 % off and at every phase against the chip's |
 | `spi_at_10_mhz` | an SPI controller at six cycles to the bit that reads each answer two bits late; with the host's bytes at hand and with the host behind |
-| `quad_spi_flash` | four-bit-wide I/O |
+| `quad_spi_flash` | four-bit-wide I/O at 10 MHz: 200 bytes in one read, and every clock of it six cycles long |
 | `jtag_controller` | reads the IDCODE of an IEEE 1149.1 TAP model, then BYPASS |
 | `ps2_host` | bytes from a device model, a parity error, and a host-to-device byte that cuts off the receiver |
 | `trace_with_a_program_as_trigger` | the ring wraps, a sniffer thread freezes it on an I2C NACK, the time stamps are exact |
