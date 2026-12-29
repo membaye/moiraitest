@@ -9,6 +9,8 @@
 .pin MOSI 1
 .pin MISO 2
 .pin CS   3
+.equ OWN  0                      // started at `own`, the frame takes this latency for itself (0: the host's):
+own:    lat  OWN                 // a short one here, whatever some other program on the chip needs
 target: pin  MISO=z      @neg CS
         pop  r0, 0, try
         out  MISO, r0, msb               // bit 7 is on the line from the moment CS falls

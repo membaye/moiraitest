@@ -115,6 +115,7 @@ module moirai_core #(
   reg          lastb[0:3];
   reg          line [0:3];
   reg [4:0]    pinx [0:3];
+  reg [4:0]    flat [0:3];              // a frame's own latency, 1 to 16; 0: the host's
   reg [MW-1:0] mp   [0:3];      // data memory pointer
 
   // stage D: the SRAM output belongs to this thread and pc
@@ -192,8 +193,11 @@ module moirai_core #(
 
   wire [15:0] lag16 = now - xt;
   wire [4:0]  lag   = (|lag16[15:5]) ? 5'd31 : lag16[4:0];
-  wire        late  = (lag >= cfg_lat);
-  wire [FW-1:0] slot = late ? now[FW-1:0] + 1'b1 : xt[FW-1:0] + cfg_lat[FW-1:0];
+  // The latency is the host's, unless the program has said `lat` for its frame: a program that must answer
+  // quickly and one that needs every slot there is can then run side by side.
+  wire [4:0]  xlat  = (flat[xf] != 5'd0) ? flat[xf] : cfg_lat;
+  wire        late  = (lag >= xlat);
+  wire [FW-1:0] slot = late ? now[FW-1:0] + 1'b1 : xt[FW-1:0] + xlat[FW-1:0];
 
   // ------------------------------------------------------------- pin access
   wire [4:0] pa = (is_sh ? ir[15:11] : (op == O_BR) ? ir[13:9] : ir[4:0]) ^ pinx[xf];
@@ -426,7 +430,7 @@ module moirai_core #(
 
   // A join must see the family as this same instruction leaves it.
   wire childless = (desc == {NT{1'b0}} & ~(do_spin & any_free)) | (op == O_CUT & ~ir[16]);
-  wire at_once = sin ? (sadv <= {13'd0, sk}) : is_t ? (dly <= {11'd0, lag}) : is_w ? hfound : (joins & childless);
+  wire at_once = sin ? (sadv <= {13'd0, sk}) : is_t ? (dly <= lag16) : is_w ? hfound : (joins & childless);
   wire [15:0] nt = sin ? now - {12'd0, sk} + sadv[15:0] : is_t ? xt + dly : is_w ? now - {12'd0, hk} : xt;
 
   // ------------------------------------------------------------ thread pick
@@ -614,7 +618,7 @@ module moirai_core #(
       for (i = 0; i < 32; i = i + 1) rf[i] <= 16'd0;
       for (i = 0; i < 4; i = i + 1) begin
         crc[i] <= 32'd0; poly[i] <= 32'd0; run[i] <= 3'd0;
-        lastb[i] <= 1'b0; line[i] <= 1'b0; pinx[i] <= 5'd0; mp[i] <= {MW{1'b0}};
+        lastb[i] <= 1'b0; line[i] <= 1'b0; pinx[i] <= 5'd0; flat[i] <= 5'd0; mp[i] <= {MW{1'b0}};
       end
       for (i = 0; i < NT; i = i + 1) begin
         st[i] <= S_FREE; pc[i] <= 9'd0; tm[i] <= 16'd0; cnt[i] <= 5'd0; tf[i] <= 1'b0;
@@ -633,8 +637,8 @@ module moirai_core #(
       for (i = 0; i < 16; i = i + 1) begin
         case (cur[2*i +: 2])
           2'd3: begin pin_o[i] <= 1'b0; pin_oe[i] <= 1'b1; end
-          2'd2: begin pin_o[i] <= 1'b1; pin_oe[i] <= ~cfg_od[i]; end
-          2'd1: pin_oe[i] <= 1'b0;
+          2'd2: begin pin_o[i] <= (i < 8) | ~cfg_od[i]; pin_oe[i] <= ~cfg_od[i]; end
+          2'd1: begin pin_oe[i] <= 1'b0; if (i >= 8) pin_o[i] <= 1'b0; end
           default: ;
         endcase
       end
@@ -703,6 +707,7 @@ module moirai_core #(
           4'd3: poly[xf][15:0]  <= va;
           4'd4: begin run[xf] <= 3'd0; line[xf] <= ir[0]; end
           4'd5: pinx[xf] <= ir[4:0];
+          4'd8: flat[xf] <= (ir[4:0] > 5'd16) ? 5'd16 : ir[4:0];
           default: ;
         endcase
         if (is_seek)           mp[xf] <= va[MW-1:0];
@@ -758,7 +763,8 @@ module moirai_core #(
         xv <= 1'b0; dv <= 1'b0;
         for (i = 0; i < NT; i = i + 1) st[i] <= S_FREE;
         for (i = 0; i < FD; i = i + 1) fut[i] <= 48'd0;
-        pin_oe <= 16'd0; vlow <= 8'd0;
+        pin_oe <= 16'd0; pin_o[15:8] <= 8'd0; vlow <= 8'd0;
+        for (i = 0; i < 4; i = i + 1) flat[i] <= 5'd0;      // the next program starts with the host's latency
       end
     end
   end

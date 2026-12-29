@@ -86,7 +86,7 @@ These have had models written here from the start: a device or a monitor that pl
 | ARM Serial Wire Debug host | `fw/swd.s` | 111 | `swd_host` | `swd`: line reset, IDCODE 0x2ba01477, CTRL/STAT, SELECT |
 | JTAG controller | `fw/jtag.s` | 14 | `jtag_controller` | `jtag`: the IDCODE from the data register, the instruction register |
 | USB low speed: NRZI, stuffing, CRC16, clock recovery | `fw/usb_ls.s` | 94 | `usb_low_speed` | `usb_signalling`, `usb_packet`: three data packets |
-| SPI target that chip select can cut off, at 1.9 and at 5 MHz, and with a clock that stops between bytes | `fw/spi_target.s` | 16 | `spi_target` | `spi`: both directions byte for byte |
+| SPI target that chip select can cut off, at 1.9 and at 5 MHz, and with a clock that stops between bytes | `fw/spi_target.s` | 17 | `spi_target`, `a_latency_of_its_own` | `spi`: both directions byte for byte |
 | A 25-series SPI flash memory, emulated at 4 MHz: a kilobyte in data memory, READ from even and odd addresses, RDID, RDSR | `fw/flash.s` | 50 | `spi_flash_emulator` | `spi`, `spiflash`: the identification, the status, and every read with its address and bytes |
 
 ## Checked only against models written here

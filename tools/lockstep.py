@@ -224,7 +224,9 @@ def rnd_prog(R, n, mem_mode, both=False):
         elif op == 7: lo = R.randrange(2) << 16 | R.randrange(2) << 9 | tgt
         elif op == 8: lo = R.choice([0, 0, 2, 3]) << 16 | reg() << 12 | R.randrange(4) << 10 | R.randrange(2) << 9 | R.randrange(2) << 8
         elif op == 9: lo = R.choice([R.randrange(1, 9), 32 | reg() << 10])
-        elif op == 10: lo = R.randrange(8) << 14 | reg() << 10 | (R.choice([0, 1, 16, 20, R.randrange(32)]))
+        elif op == 10:
+            lo = R.randrange(8) << 14 | reg() << 10 | (R.choice([0, 1, 16, 20, R.randrange(32)]))
+            if R.random() < .12: lo = 8 << 14 | R.choice([0, 16, 16, 20, 14, 12, 11, R.randrange(32)])      # lat: this frame's own latency
         elif op == 14: lo = R.choice([0, 0, 1, 2]) << 16 | pinr() << 11 | reg() << 7 | R.getrandbits(3) << 4 | R.randrange(4) << 2 | (R.random() < .15) << 1
         elif op == 15:
             fn = R.choice([2, 3, 3, 3, 4, 4]) if mem_mode else R.choice([0, 1, 1, 1, 1, 5] if R.random() < .1 else [0, 1])

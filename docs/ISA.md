@@ -33,6 +33,7 @@ Every instruction has an **effect**, which happens at the thread's logical time 
 | `outw p, r, w [msb] [hold]` | shift `w` = 2, 4, 8 or 16 bits out of `r` to pins `p` .. `p+w-1` |
 | `inw p, r, w [msb] [hold]` | shift `w` bits from those pins into `r` |
 | `relw p, w` | release `w` pins |
+| `lat n` | this frame's own latency: 1 to 16 (more is 16); 0 gives it the host's again, and so does a kill. A program that must answer quickly can then run beside one that needs all sixteen slots |
 | `spin label [, frame]` | fork a thread at the same instant |
 | `cut [label]` | kill all my descendants |
 | `usurp [label]` | kill my parent and its other descendants, and take its place |

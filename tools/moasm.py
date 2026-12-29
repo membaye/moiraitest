@@ -30,7 +30,7 @@ CONDS = dict(jmp=0, jz=1, jnz=2, jb0=3, djnz=4, jhi=5, jlo=6, jt=7, jnt=8, jrun=
 ALU = dict(mov=0, add=1, sub=2, xand=3, xor_=5, shl=6, shr=7, since=8, teq=9, tlt=10,
            tbit=11, swap=12, crchi=13, crclo=14, par=15)
 ALU.update({'and': 3, 'or': 4, 'xor': 5}); del ALU['xand'], ALU['xor_']
-SYS = dict(crc0=0, crc1=1, polyh=2, polyl=3, line=4, pinx=5, frame=6, sett=7)
+SYS = dict(crc0=0, crc1=1, polyh=2, polyl=3, line=4, pinx=5, frame=6, sett=7, lat=8)
 FL = dict(msb=6, inv=5, hold=4, pair=3, nrzi=2, crc=1, run=0)
 VAL = {'0': 0, '1': 1, 'z': 2}
 

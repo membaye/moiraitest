@@ -394,6 +394,63 @@ async def spi_flash_emulator(dut):
         assert seen[1:4] == ['Manufacturer ID: 0xc2', 'Memory type: 0x20', 'Device ID: 0x15'] and 'No write operation in progress.' in seen, seen[:8]
         assert [x for x in seen if x.startswith('Read data (addr')] == want, [x for x in seen if x.startswith('Read data (addr')]
 
+@cocotb.test()
+async def a_latency_of_its_own(dut):
+    """`lat`: a frame can have a latency of its own.  Two threads in two frames wait for the same edge and each raises
+    a pin: the one that said `lat 9` does it 7 cycles before the one that has the host's 16.  `lat 20` is 16, `lat 0`
+    is the host's again, and so is a frame after a kill.  Then what it is for: the SPI target with `lat 9` at 3.75 MHz
+    (16 cycles to the bit; with the host's 16 a bit would have to be 21) while a UART in another frame, which is left
+    with those 16, runs at 1 Mbaud both ways."""
+    c = Chip(dut); await c.start(lat=16); R = random.Random(21)
+    L = await c.load_text("""
+        a9:   lat  9
+              jmp  a
+        a20:  lat  20
+              jmp  a
+        a0:   lat  0
+        a:    nop           @pos 4
+              pin  10=1
+              nop           @neg 4
+              pin  10=0
+              jmp  a
+        b:    nop           @pos 4
+              pin  11=1
+              nop           @neg 4
+              pin  11=0
+              jmp  b
+    """)
+    async def gap(entry):
+        """Start a thread at `entry` in frame 0 and one at b in frame 1; how long after pin 4 rises does each answer?"""
+        await c.kill(); c.drive(4, 0); await c.clk(20); await c.go(L[entry], 0); await c.go(L['b'], 1); await c.clk(60)
+        c.drive(4, 1); t = [None, None]
+        for k in range(40):
+            await c.clk()
+            for j in (0, 1):
+                if t[j] is None and c.uo >> 2 + j & 1: t[j] = k
+        c.drive(4, 0); await c.clk(40); return t
+    ta, tb = await gap('a9'); assert tb - ta == 7 and tb is not None, (ta, tb)
+    assert await gap('a') == [tb, tb]                                     # after a kill: the host's
+    assert await gap('a20') == [tb, tb]                                   # 20 is 16
+    assert await gap('a9') == [ta, tb]; assert await gap('a0') == [tb, tb]
+    assert await c.flags() & 0xE0 == 0
+    await c.kill(); U = await c.load('uart', BIT=60); S = await c.load('spi_target', at=64, OWN=9)
+    c.set_ui(0, 1); c.drive(3, 1); c.drive(0, 0); await c.go(U['uart'], 1); await c.go(S['own'], 0); await c.clk(200)
+    async def burst(tx, hi=8, lo=8):
+        c.drive(3, 0); await c.clk(24); r = 0
+        for b in tx:
+            for i in range(7, -1, -1):
+                c.drive(1, b >> i & 1); await c.clk(lo); r = r << 1 | c.pin(2); c.drive(0, 1); await c.clk(hi); c.drive(0, 0)
+        await c.clk(16); c.drive(3, 1); await c.clk(48); return r
+    a, b = bytes(R.randrange(256) for _ in range(14)), bytes(R.randrange(256) for _ in range(24))      # (a FIFO holds 16)
+    t = cocotb.start_soon(uart_recv(c, lambda: c.uo & 1, len(a), 60)); await c.send(1, a)      # (channel 0 as seen from frame 1)
+    u = cocotb.start_soon(uart_send(c, 0, b, 60))
+    for n in (5, 9, 12):
+        tx = [R.randrange(256) for _ in range(n)]; rx = [R.randrange(256) for _ in range(n)]
+        await c.send(0, rx); assert await burst(tx) == int.from_bytes(bytes(rx), 'big'), n
+        assert await c.recv(0, n) == tx
+    await u; assert bytes(await t) == a and bytes(await c.recv(1, len(b))) == b
+    fl = await c.flags(); assert fl & 0xE0 == 0, hex(fl)
+
 class I2CMaster:
     def __init__(s, c, h): s.c, s.h = c, h
     async def low(s, k): s.c.drive(k, 0); await s.c.clk(s.h)

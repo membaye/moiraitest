@@ -43,6 +43,7 @@
   reg [2:0]    e_run;
   reg          e_last, e_line;
   reg [4:0]    e_px;
+  reg [4:0]    e_lat;
   reg [MW-1:0] e_mp;
   reg [1:0]    e_drv;
   reg [3:0]    e_pop;
@@ -73,13 +74,14 @@
     reg [2:0]  c_run;
     reg        c_last, c_line;
     reg [4:0]  c_px;
+    reg [4:0]  c_lat;
     reg [MW-1:0] c_mp;
     integer    i, j;
 
     f = xf; lo = ir[17:0]; op_ = ir[31:28]; am_ = ir[27:25]; aa_ = ir[24:18];
     e_nxt = xpc + 9'd1;
     e_r = rf[f_R]; e_T = xfl; n = xn; e_f = f;
-    c_crc = crc[f]; c_poly = poly[f]; c_run = run[f]; c_last = lastb[f]; c_line = line[f]; c_px = pinx[f]; c_mp = mp[f];
+    c_crc = crc[f]; c_poly = poly[f]; c_run = run[f]; c_last = lastb[f]; c_line = line[f]; c_px = pinx[f]; c_lat = flat[f]; c_mp = mp[f];
     e_drv = 2'd3; e_pop = 4'd0; e_wait = 1'b0; e_recv = 1'b0; e_reck = 4'd0; e_recd = 16'd0;
     e_get = 1'b0; e_put = 1'b0; e_putd = 16'd0; e_sig = 4'd0;
     i4 = 0; p = 0; q = 0; ri = 0; pn = 0; wd = 0; v = 0; x = 0; d = 0; g = 0; q7 = 0; c = 0; fn = 0; ch = 0; cb2 = 0; vdrv = 0;
@@ -239,6 +241,7 @@
           4'd3: c_poly = {c_poly[31:16], v};
           4'd4: begin c_run = 3'd0; c_line = lo[0]; end
           4'd5: c_px = lo[4:0];
+          4'd8: c_lat = (lo[4:0] > 5'd16) ? 5'd16 : lo[4:0];
           4'd6: e_f = lo[1:0];
           4'd7: e_T = lo[0];
           default: ;
@@ -291,6 +294,7 @@
     e_last = (f == f_F) ? c_last : lastb[f_F];
     e_line = (f == f_F) ? c_line : line[f_F];
     e_px   = (f == f_F) ? c_px   : pinx[f_F];
+    e_lat  = (f == f_F) ? c_lat  : flat[f_F];
     e_mp   = (f == f_F) ? c_mp   : mp[f_F];
 
     // docs/TRACE.md: a record, a load or a store that finds its port busy has no effect and is fetched again
@@ -336,6 +340,7 @@
     assert (lastb[f_F] == $past(e_last));
     assert (line[f_F]  == $past(e_line));
     assert (pinx[f_F]  == $past(e_px));
+    assert (flat[f_F]  == ($past(kill_all) ? 5'd0 : $past(e_lat)));      // (a kill gives every frame the host's latency back)
     assert (mp[f_F]    == $past(e_mp));
     assert (sig        == $past(e_sig));
   end
@@ -355,6 +360,7 @@
     assert (lastb[f_F] == $past(lastb[f_F]));
     assert (line[f_F]  == $past(line[f_F]));
     assert (pinx[f_F]  == $past(pinx[f_F]));
+    assert (flat[f_F]  == ($past(kill_all) ? 5'd0 : $past(flat[f_F])));
     assert (mp[f_F]    == $past(mp[f_F]));
     assert (sig        == 4'd0);
   end

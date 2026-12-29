@@ -9,7 +9,7 @@ Yices solver, so each holds for runs of any length, not up to a bound. CI runs t
 (`.github/workflows/formal.yaml`). To run them yourself, with the OSS CAD Suite on the path:
 
     sh formal/run.sh             # every proof, one line each
-    python3 formal/planted.py    # break the chip 135 ways; every proof must stop passing
+    python3 formal/planted.py    # break the chip 143 ways; every proof must stop passing
 
 ## What is proved
 
@@ -52,9 +52,11 @@ the proofs holds for want of activity.
 ## What is assumed
 
 - The run starts from reset.
-- The latency setting is between 1 and 16 and does not change while threads run. (The host port
-  accepts nothing else; a host that rewrote it mid-run would move the slot that effects are filed
-  under.)
+- The host's latency setting is between 1 and 16 and does not change while threads run. That it is
+  between 1 and 16 is no longer taken on trust: the host port clamps what it is sent, and its proof
+  asserts the range (`host_props.vh`). (A host that rewrote it mid-run would move the slot that
+  effects are filed under.) A frame's own latency, set by `lat`, is state like any other: it is
+  proved to stay within 1 to 16 and to change only by that instruction or a kill.
 
 - In `pipe`: the program memory returns the same word whenever the same address is read (the program is not
   rewritten while it runs).
@@ -94,7 +96,7 @@ task fail.
 
 ## How the proofs were tested
 
-A proof can pass because the property is weaker than it reads. `formal/planted.py` plants 135 faults in
+A proof can pass because the property is weaker than it reads. `formal/planted.py` plants 143 faults in
 the RTL, one at a time, and runs the proof that should object. All are caught.
 
 - Twenty-five in the kernel: the last writer wins in the schedule, a tie in the pick goes to the higher id,

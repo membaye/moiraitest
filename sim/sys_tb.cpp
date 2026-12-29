@@ -63,9 +63,10 @@ int main(int, char**) {
       bool owe_late = false;
       if (CORE(xv)) {
         uint32_t lag = (CORE(now) - CORE(xt)) & 0xffff, t = c - lag, ir = CORE(ir);
+        uint32_t own = CORE(flat)[CORE(xf)], elat = own ? own : lat;     // the frame's own latency, or the host's
         if (lag & 0x8000) log(10u << 28, c);                  // an instruction ahead of its own time
         uint32_t o = ir >> 28;                                 // an output that misses its slot must raise the flag
-        owe_late = lag >= lat && (o == 1 || o == 11 || o == 13 || (o == 14 && !(ir >> 5 & 1)) ||
+        owe_late = lag >= elat && (o == 1 || o == 11 || o == 13 || (o == 14 && !(ir >> 5 & 1)) ||
                                   (o == 0 && ((ir >> 5 & 3) != 3 || (ir >> 12 & 3) != 3)));
         // so must a read or a wait that reaches back further than the history goes
         uint32_t am = o == 5 ? 0 : ir >> 25 & 7, cnd = ir >> 14 & 15;
@@ -82,7 +83,11 @@ int main(int, char**) {
         // an instruction may be tried again, but not for ever
         spin = CORE(retry) ? spin + 1 : 0;
         if (spin == 200) log(11u << 28 | 0, c);
-        if (over < 0 && owe_late) over = (int)(c - lag + lat);     // the chip and the model are compared up to here
+        if (over < 0 && owe_late) {                                // the chip and the model are compared up to here:
+          uint32_t least = lat;                                    // the first cycle at which any frame could show it
+          for (int f = 0; f < 4; f++) if (CORE(flat)[f] && CORE(flat)[f] < least) least = CORE(flat)[f];
+          over = (int)(c - lag + least);
+        }
         if (CORE(fx)) {
           // what this instruction is about to see: who runs, where, and a hash of all architectural state
           uint32_t f = CORE(xf), h = 0;

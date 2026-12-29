@@ -25,6 +25,16 @@
     if (spawn_ack) assert (spawn_req);
   end
 
+  // ------------------------------------------------------------ in every proof of the kernel
+  // The latency an instruction is held to is its frame's own if the program set one, and the host's if not;
+  // either way it is 1 to 16, the sixteen slots of the schedule.
+  always @(posedge clk) if (rst_n) begin
+    assert (flat[0] <= 5'd16 && flat[1] <= 5'd16 && flat[2] <= 5'd16 && flat[3] <= 5'd16);
+    assert (xlat == ((flat[xf] != 5'd0) ? flat[xf] : cfg_lat) && xlat >= 5'd1 && xlat <= 5'd16);
+  end
+  // A dedicated output that is released is low in its own flip-flop: the pad is driven by pin_o alone.
+  always @(posedge clk) if (rst_n) assert ((pin_o[15:8] & ~pin_oe[15:8]) == 8'd0);
+
 `ifdef F_ORDER
   // ------------------------------------------------------------ 1. the order rule
   // Whenever no ready thread has waited 32 cycles or more, the pick is the ready thread with the earliest
@@ -43,6 +53,9 @@
   // the pick would have chosen it anyway: its new time lies strictly before the present cycle, no thread is
   // ready and none is on its way through the pipeline.  (Whoever wakes later is given the cycle it wakes in
   // as its time, which is not before now.)
+  // A thread is put to a timed wait only for a time that is still to come, however far behind it is: a wait for
+  // a time already past would end when the 16-bit clock came round again, 65,536 cycles later.
+  always @(posedge clk) if (rst_n && fx && is_t && !sin && !at_once) assert (dly > (now - xt));
   always @(posedge clk) if (rst_n && step_ok) begin
     assert (nt != now);
     if ((now - xt) <= 16'd31) assert ((now - nt) <= 16'd31);       // (further behind than that, the late flag is up)
@@ -88,7 +101,7 @@
   (* anyconst *) reg [15:0] f_L;
   (* anyconst *) reg [4:0]  f_p;
   always @* assume (f_p < 5'd24);
-  wire [15:0] f_tgt  = late ? now + 16'd1 : xt + {11'd0, cfg_lat};
+  wire [15:0] f_tgt  = late ? now + 16'd1 : xt + {11'd0, xlat};
   wire [1:0]  f_code = wcode[2*f_p +: 2];
   wire [15:0] f_d    = f_L - now;                         // cycles to go
   wire        f_win  = (f_d <= 16'd15);
@@ -115,8 +128,9 @@
   always @(posedge clk) if (rst_n && f_due) begin
     if (f_p < 5'd16) case (f_ord)
       2'd3: assert (pin_o[f_p[3:0]] == 1'b0 && pin_oe[f_p[3:0]] == 1'b1);
-      2'd2: assert (pin_o[f_p[3:0]] == 1'b1 && pin_oe[f_p[3:0]] == ~$past(cfg_od[f_p[3:0]]));
-      2'd1: assert (pin_oe[f_p[3:0]] == 1'b0 && pin_o[f_p[3:0]] == f_o_was[f_p[3:0]]);
+      // (pins 8 to 15 are dedicated outputs, which cannot float: released, such a pin is low in pin_o itself)
+      2'd2: assert (pin_o[f_p[3:0]] == (f_p < 5'd8 || !$past(cfg_od[f_p[3:0]])) && pin_oe[f_p[3:0]] == ~$past(cfg_od[f_p[3:0]]));
+      2'd1: assert (pin_oe[f_p[3:0]] == 1'b0 && pin_o[f_p[3:0]] == ((f_p < 5'd8) ? f_o_was[f_p[3:0]] : 1'b0));
       2'd0: assert (pin_o[f_p[3:0]] == f_o_was[f_p[3:0]] && pin_oe[f_p[3:0]] == f_oe_was[f_p[3:0]]);
     endcase else case (f_ord)
       2'd3: assert (vlow[f_p[2:0]] == 1'b1);
@@ -149,7 +163,7 @@
   // ------------------------------------------------------------ 4. the late flag is never silent
   // The flag goes up the cycle after X held an instruction that could not keep the contract: a pin write at
   // or beyond the latency, a pin read or a wait beyond the history, or anything at all 31 cycles behind.
-  wire f_owed = xv & (((is_out | is_wout | pin_wr) & (lag >= cfg_lat)) |
+  wire f_owed = xv & (((is_out | is_wout | pin_wr) & (lag >= xlat)) |
                       ((is_in | is_win | is_jpin) & (lag > 5'd15)) |
                       (is_w & ((lag > 5'd16) | ((am == A_HI | am == A_LO) & (lag > 5'd15)))) |
                       (f_sync & (f_bit != 16'd0) & ({11'd0, lag} + (f_bit > 16'd16 ? 16'd16 : f_bit) > 16'd16)) |
