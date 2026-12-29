@@ -119,6 +119,23 @@ The newest and fastest is a full-speed USB device, which with one more endpoint 
 
 The hand-written ones are more than 1,500 words together and the program memory holds 512, so the host loads the set it wants; a load is a few milliseconds over the host port.
 
+### How fast
+
+The clock is 60 MHz and the chip runs one instruction in each cycle, whatever the number of threads. The fastest of each kind, as tested:
+
+| | Rate | Clock cycles | Test |
+|---|---|---|---|
+| Quad SPI flash, read | 40 Mbit/s (10 MHz, four lines) | 6 to the clock | `quad_spi_flash` |
+| USB device, full speed | 12 Mbit/s, with a host whose clock is off by what the specification allows | 5 to the bit | `usb_full_speed_device`, `usb_keyboard` |
+| UART, one direction at a time | 12 Mbaud | 5 to the bit | `uart_fast` |
+| 10BASE-T Ethernet, sending and receiving | 10 Mbit/s | 3 to the half bit | `ethernet_10base_t` |
+| SPI controller | 10 MHz | 6 to the bit | `spi_at_10_mhz` |
+| UART, both directions at once | 8.57 Mbaud | 7 to the bit | `uart_fast` |
+| SPI target | 5 MHz | 12 to the bit | `spi_target` |
+| SPI flash memory, emulated | 4 MHz | 15 to the bit | `spi_flash_emulator` |
+
+What sends runs at a few cycles to the bit. What must answer a pin takes latency + 4 cycles to do it, nine at the least, and that sets the last two rows ([Known limits](#known-limits)).
+
 ## Status
 
 Simulation, synthesis and layout. Nothing on silicon or an FPGA.
