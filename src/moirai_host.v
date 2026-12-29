@@ -170,7 +170,8 @@ module moirai_host #(parameter FIFO_AW = 4) (
                 if (din[1]) begin stale <= 1'b0; lost <= 1'b0; end
                 if (din[0]) spawn_req <= 1'b0;             // a start still waiting for a free thread goes too
               end
-              7'h01: cfg_lat <= din[4:0];
+              // The latency is 1 to 16 and nothing else: the schedule has sixteen slots.
+              7'h01: cfg_lat <= (din[4:0] == 5'd0) ? 5'd1 : (din[4:0] > 5'd16) ? 5'd16 : din[4:0];
               7'h02: cfg_od  <= din;
               7'h04: begin
                 if (idx == 4'd0) begin spawn_frame <= din[2:1]; spawn_pc[8] <= din[0]; end

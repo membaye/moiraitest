@@ -75,7 +75,10 @@ class Golden:
                 if v == 0: s.o &= ~(1 << k); s.oe |= 1 << k
                 elif v == 1:
                     s.o |= 1 << k; s.oe = s.oe & ~(1 << k) | (0 if s.od >> k & 1 else 1 << k)
-                else: s.oe &= ~(1 << k)
+                    if k >= 8 and s.od >> k & 1: s.o &= ~(1 << k)
+                else:
+                    s.oe &= ~(1 << k)
+                    if k >= 8: s.o &= ~(1 << k)                   # a dedicated output cannot float: released, it is low
             yield T, s.o, s.oe, vv
             prev = cur
 

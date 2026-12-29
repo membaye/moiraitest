@@ -93,6 +93,12 @@
     f_w <= rst_n && f_wr; f_wa <= f_a; f_wi <= f_i; f_wb <= f_b; f_wp <= f_p;
   end
   wire f_ctl = f_w && f_wa == 7'h00;
+  // The latency is 1 to 16 whatever the host writes: the proofs of the kernel assume exactly this.
+  reg f_seen = 1'b0;
+  always @(posedge clk) begin
+    f_seen <= f_seen | ~rst_n;
+    if (f_seen && rst_n) assert (cfg_lat >= 5'd1 && cfg_lat <= 5'd16);
+  end
   always @(posedge clk) if (rst_n && f_was) begin
     // control: five pulses
     assert (kill_all  == (f_ctl && f_wb[0]));
@@ -108,7 +114,7 @@
     assert (h_addr_set == (f_w && f_wa == 7'h0A && f_wi == 4'd1));
     if (h_rp_set || h_addr_set) assert (h_ptr == {f_wp[0], f_wb});
     // settings
-    if (f_w && f_wa == 7'h01) assert (cfg_lat == f_wb[4:0]);
+    if (f_w && f_wa == 7'h01) assert (cfg_lat == ((f_wb[4:0] == 5'd0) ? 5'd1 : (f_wb[4:0] > 5'd16) ? 5'd16 : f_wb[4:0]));
     if (f_w && f_wa == 7'h02) assert (cfg_od == f_wb);
     if (f_w && f_wa == 7'h05 && f_wi == 4'd1) assert (cfg_maska == {f_wp[7:0], f_wb});
     if (f_w && f_wa == 7'h05 && f_wi == 4'd3) assert (cfg_maskb == {f_wp[7:0], f_wb});

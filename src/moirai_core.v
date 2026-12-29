@@ -633,8 +633,8 @@ module moirai_core #(
       for (i = 0; i < 16; i = i + 1) begin
         case (cur[2*i +: 2])
           2'd3: begin pin_o[i] <= 1'b0; pin_oe[i] <= 1'b1; end
-          2'd2: begin pin_o[i] <= 1'b1; pin_oe[i] <= ~cfg_od[i]; end
-          2'd1: pin_oe[i] <= 1'b0;
+          2'd2: begin pin_o[i] <= (i < 8) | ~cfg_od[i]; pin_oe[i] <= ~cfg_od[i]; end
+          2'd1: begin pin_oe[i] <= 1'b0; if (i >= 8) pin_o[i] <= 1'b0; end
           default: ;
         endcase
       end
@@ -758,7 +758,7 @@ module moirai_core #(
         xv <= 1'b0; dv <= 1'b0;
         for (i = 0; i < NT; i = i + 1) st[i] <= S_FREE;
         for (i = 0; i < FD; i = i + 1) fut[i] <= 48'd0;
-        pin_oe <= 16'd0; vlow <= 8'd0;
+        pin_oe <= 16'd0; pin_o[15:8] <= 8'd0; vlow <= 8'd0;
       end
     end
   end

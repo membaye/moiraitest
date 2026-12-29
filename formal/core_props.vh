@@ -25,6 +25,10 @@
     if (spawn_ack) assert (spawn_req);
   end
 
+  // ------------------------------------------------------------ in every proof of the kernel
+  // A dedicated output that is released is low in its own flip-flop: the pad is driven by pin_o alone.
+  always @(posedge clk) if (rst_n) assert ((pin_o[15:8] & ~pin_oe[15:8]) == 8'd0);
+
 `ifdef F_ORDER
   // ------------------------------------------------------------ 1. the order rule
   // Whenever no ready thread has waited 32 cycles or more, the pick is the ready thread with the earliest
@@ -115,8 +119,9 @@
   always @(posedge clk) if (rst_n && f_due) begin
     if (f_p < 5'd16) case (f_ord)
       2'd3: assert (pin_o[f_p[3:0]] == 1'b0 && pin_oe[f_p[3:0]] == 1'b1);
-      2'd2: assert (pin_o[f_p[3:0]] == 1'b1 && pin_oe[f_p[3:0]] == ~$past(cfg_od[f_p[3:0]]));
-      2'd1: assert (pin_oe[f_p[3:0]] == 1'b0 && pin_o[f_p[3:0]] == f_o_was[f_p[3:0]]);
+      // (pins 8 to 15 are dedicated outputs, which cannot float: released, such a pin is low in pin_o itself)
+      2'd2: assert (pin_o[f_p[3:0]] == (f_p < 5'd8 || !$past(cfg_od[f_p[3:0]])) && pin_oe[f_p[3:0]] == ~$past(cfg_od[f_p[3:0]]));
+      2'd1: assert (pin_oe[f_p[3:0]] == 1'b0 && pin_o[f_p[3:0]] == ((f_p < 5'd8) ? f_o_was[f_p[3:0]] : 1'b0));
       2'd0: assert (pin_o[f_p[3:0]] == f_o_was[f_p[3:0]] && pin_oe[f_p[3:0]] == f_oe_was[f_p[3:0]]);
     endcase else case (f_ord)
       2'd3: assert (vlow[f_p[2:0]] == 1'b1);

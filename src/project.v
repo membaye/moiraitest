@@ -101,8 +101,12 @@ module tt_um_moirai (
 
   assign uio_out = pin_o[7:0];
   assign uio_oe  = pin_oe[7:0];
-  // uo[6]: the trace has something to read, or a flag is up (the host port's two among them)
-  assign uo_out  = {miso, (wp != rp) | (|sticky) | ovf | hflag, pin_o[13:8] & pin_oe[13:8]};
+  // uo[6]: the trace has something to read, or a flag is up (the host port's two among them).  It leaves the
+  // chip from a flip-flop of its own, and so does each of uo[5:0]: for pins 8 to 15 the kernel keeps pin_o low
+  // while the pin is released (a dedicated output cannot float), so no pad is driven by logic that can glitch.
+  reg irq;
+  always @(posedge clk) irq <= rst & ((wp != rp) | (|sticky) | ovf | hflag);
+  assign uo_out  = {miso, irq, pin_o[13:8]};
 
   wire _unused = &{1'b0, ena, pin_o[15:14], pin_oe[15:14]};
 endmodule
