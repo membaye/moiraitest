@@ -3,7 +3,8 @@
 .pin MOSI 1
 .pin MISO 2
 .pin CS   3
-.equ HALF 15                    // 2 MHz at 60 MHz
+.equ HALF 15                    // 2 MHz at 60 MHz.  It waits for each answer: HALF + 1 > latency + 4, so 3.75 MHz
+                                // at latency 11 is the most.  fw/spi_fast.s does not wait, and runs at 10 MHz.
 .equ A 0                        // clock level in the first half of a bit
 .equ B 1                        //  ... and in the second half
 .equ IDLE 0                     // mode 0: 0 1 0   1: 1 0 0   2: 1 0 1   3: 0 1 1
