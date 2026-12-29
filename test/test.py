@@ -525,6 +525,26 @@ async def ethernet_10base_t(dut):
     await line(good); assert await frame_in() == good; assert (await c.flags()) & 0xEF == 1
     await c.wr(0, [2]); bad = list(good); bad[3] ^= 4
     await line(bad); assert await frame_in() == bad; assert (await c.flags()) & 0xEF == 2
+    # transmit from the data memory: the frame that just came in goes out again without leaving the chip (the chip
+    # adds the FCS again), then a full-size one and one of odd length that the host wrote there; the host port is idle
+    def on_wire(wave):
+        i = next(k for k, w in enumerate(wave) if w); bits = []; i -= 3 if wave[i] == 1 else 0
+        while i + 5 < len(wave):
+            a, b = wave[i:i+3], wave[i+3:i+6]
+            if len(set(a)) > 1 or len(set(b)) > 1 or a[0] == b[0]: break
+            assert {a[0], b[0]} == {1, 2}, 'pair is complementary'; bits.append(int(b[0] == 1)); i += 6
+        by = [sum(b << j for j, b in enumerate(bits[k:k+8])) for k in range(0, len(bits) - 7, 8)]
+        k = by.index(0xD5); assert k >= 7 and set(by[:k]) == {0x55}, by[:12]
+        return by[k+1:]
+    async def from_memory(n):
+        wave = []; c.hooks = [lambda: wave.append(c.uo & 3)]
+        await c.send(2, [n >> 8, n & 255]); await c.clk(n * 48 + 1400); c.hooks = []; return on_wire(wave)
+    await line(good); assert await frame_in() == good; assert await from_memory(len(short)) == good
+    for n in (61, 300 if os.environ.get('GATES') == 'yes' else 1514):
+        fr = [R.randrange(256) for _ in range(n)]; fr += [0] * (-n % 4)
+        await c.mem_write(0, [int.from_bytes(bytes(fr[k:k+4]), 'little') for k in range(0, len(fr), 4)])
+        assert await from_memory(n) == fr[:n] + list(fcs(fr[:n])), n
+    assert (await c.flags()) & 0xE0 == 0
     # a sender with a clock of its own: 100 ppm off either way, at any phase, every edge up to 8 ns early or late
     async def line_free(data, ppm, jitter, phase):
         bs = [b >> j & 1 for b in [0x55] * 7 + [0xD5] + data for j in range(8)]; h = 3 * (1 + ppm * 1e-6); j = jitter / (1000 / 60)
