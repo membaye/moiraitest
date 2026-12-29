@@ -181,6 +181,13 @@ next (it forks, kills, ends, or steps to a time that is still in the future),
 whatever F and D hold is thrown away and F picks afresh. Nothing can
 therefore run ahead of a thread that should have gone first.
 
+**Whose latency.** The latency a write is held to is the host's, unless the
+program has said `lat` for its frame: four more five-bit registers and a
+multiplexer in front of the comparison with the lag. The host port takes 1 to
+16 and clamps anything else, and a frame's own is clamped the same way, so
+the sixteen slots are never asked for a seventeenth; a kill gives every frame
+the host's again.
+
 **Catching up** (`step_ok`). A thread that steps to a time already in the
 past, when nobody else is ready, is by definition next, and runs on without a
 gap. This is what lets a thread that fell behind catch up at one instruction
