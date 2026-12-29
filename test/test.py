@@ -525,7 +525,24 @@ async def ethernet_10base_t(dut):
     await line(good); assert await frame_in() == good; assert (await c.flags()) & 0xEF == 1
     await c.wr(0, [2]); bad = list(good); bad[3] ^= 4
     await line(bad); assert await frame_in() == bad; assert (await c.flags()) & 0xEF == 2
-    import os; n = 300 if os.environ.get('GATES') == 'yes' else 1514                       # gate level: a shorter one, to save an hour
+    # a sender with a clock of its own: 100 ppm off either way, at any phase, every edge up to 8 ns early or late
+    async def line_free(data, ppm, jitter, phase):
+        bs = [b >> j & 1 for b in [0x55] * 7 + [0xD5] + data for j in range(8)]; h = 3 * (1 + ppm * 1e-6); j = jitter / (1000 / 60)
+        ev = [(k * h + R.uniform(-j, j), lv) for k, lv in enumerate(x for b in bs for x in (1 - b, b))]
+        ev += [(2 * len(bs) * h, 1), (2 * len(bs) * h + 18, 0)]; x0 = c.cyc + 1 + phase
+        for tm, lv in ev:
+            while c.cyc < x0 + tm: await c.clk()
+            c.set_ui(0, lv)
+        await c.clk(200)
+    JIT = float(os.environ.get('ETH_JITTER', 8)); lost = 0
+    for k in range(int(os.environ.get('ETH_FRAMES', 8))):
+        body = [R.randrange(256) for _ in range(60)]; good = body + list(fcs(body))       # 64 bytes, the shortest frame there is
+        await c.wr(0, [2]); await line_free(good, (100, -100)[k & 1], JIT, R.random())
+        got = await frame_in(); fl = (await c.flags()) & 0xEF
+        lost += got != good or fl != 1
+    if os.environ.get('ETH_JITTER'): dut._log.info(f'10BASE-T receive, sender unlocked, +-{JIT} ns: {lost} frames lost')
+    else: assert lost == 0, lost
+    n = 300 if os.environ.get('GATES') == 'yes' else 1514                       # gate level: a shorter one, to save an hour
     await c.wr(0, [2]); big = [R.randrange(256) for _ in range(n)]; big += list(fcs(big))      # the largest frame there is
     await line(big); assert await frame_in() == big; assert (await c.flags()) & 0xEF == 1
 
