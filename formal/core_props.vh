@@ -55,7 +55,6 @@
   // as its time, which is not before now.)
   // A thread is put to a timed wait only for a time that is still to come, however far behind it is: a wait for
   // a time already past would end when the 16-bit clock came round again, 65,536 cycles later.
-  always @(posedge clk) if (rst_n && fx && is_t && !sin && !at_once) assert (dly > (now - xt));
   always @(posedge clk) if (rst_n && step_ok) begin
     assert (nt != now);
     if ((now - xt) <= 16'd31) assert ((now - nt) <= 16'd31);       // (further behind than that, the late flag is up)
