@@ -93,7 +93,7 @@ These have had models written here from the start: a device or a monitor that pl
 
 | Protocol | Program | Words | Test | Why not sigrok |
 |---|---|---|---|---|
-| UART, full duplex (assembly) | `fw/uart.s` | 19 | `uart_full_duplex` | the SystemVerilog UART is decoded above |
+| UART, full duplex (assembly); at 6 and 8.57 Mbaud both ways at once, at 12 Mbaud one way at a time | `fw/uart.s` | 19 | `uart_full_duplex`, `uart_fast` | the SystemVerilog UART is decoded above |
 | I2C target | `fw/i2c_target.s` | 39 | `i2c_target` | not wired in yet |
 | Quad SPI flash read | `fw/qspi.s` | 32 | `quad_spi_flash` | its decoder reads one data line |
 | 10BASE-T Ethernet: Manchester, preamble, FCS, 1518-byte frames | `fw/eth.s` | 88 | `ethernet_10base_t` | sigrok has no decoder |

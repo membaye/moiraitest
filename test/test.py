@@ -68,6 +68,39 @@ async def uart_full_duplex(dut):
     assert bytes(await c.recv(0, len(b))) == b; assert await c.flags() == 0x10
 
 @cocotb.test()
+async def uart_fast(dut):
+    """fw/uart.s far above 115200 baud.  Both directions at once at 6 Mbaud (ten cycles to the bit) and at 8.57 Mbaud
+    (seven): eight bytes wait in the FIFO when the program starts and go out back to back, while a sender whose clock
+    is up to 1.6 % off, at every phase against the chip's, sends forty bytes with one stop bit between them.  Then
+    one direction at a time at 12 Mbaud, five cycles to the bit: with both at once the two threads would need more
+    cycles than there are, and the late flag says so."""
+    R = random.Random(13); c = Chip(dut); await c.start(lat=16); note = []
+    async def sender(data, period, phase):
+        x = c.cyc + 1 + phase; lv = [v for b in data for v in [0] + [b >> i & 1 for i in range(8)] + [1]]
+        for k, v in enumerate(lv):
+            while c.cyc < x + k * period: await c.clk()
+            c.set_ui(0, v)
+    for B, both in ((10, True), (7, True), (5, False)):
+        await c.kill(); L = await c.load('uart', BIT=B); worst = 0
+        for rnd, (period, phase) in enumerate([(B, 0), (B, 0.2), (B, 0.4), (B, 0.6), (B, 0.8), (B * 1.016, 0.3), (B * 0.984, 0.7), (B * 1.016, 0.9), (B * 0.984, 0.1)]):
+            a = bytes(R.randrange(256) for _ in range(8)); b = bytes(R.randrange(256) for _ in range(40))
+            await c.kill(); c.set_ui(0, 1); await c.clk(40)
+            async def listen():
+                while not c.uo & 1: await c.clk()                 # (the line is low until a program has driven it)
+                return await uart_recv(c, lambda: c.uo & 1, len(a), B)
+            await c.send(0, a); t = cocotb.start_soon(listen())
+            await c.go(L['uart']); await c.clk(R.randrange(1, 12))
+            if not both: assert bytes(await t) == a, (B, rnd)         # at 12 Mbaud: first one way, then the other
+            await sender(b, period, phase); await c.clk(100)
+            assert bytes(await t) == a, (B, rnd, a)
+            assert bytes(await c.recv(0, len(b))) == b, (B, rnd)
+            fl = await c.flags(); lag = await c.lag(); worst = max(worst, lag)
+            assert fl == 0x10, f'{B} cycles to the bit, round {rnd}: flags {fl:02x}, lag {lag}'
+        note.append(f'{60 / B:.2f} Mbaud {"both ways at once" if both else "one way at a time"}: largest lag {worst}')
+        if getattr(c, 'margin', None): note.append('(' + ', '.join(f'{k.split(" (")[0]} {v[0]} at word {v[2]:#x}' for k, v in c.margin.items()) + ')'); c.margin = {}
+    dut._log.info('UART: ' + '; '.join(note))
+
+@cocotb.test()
 async def uart_from_systemverilog(dut):
     """The same test, with the program compiled from sv/uart.sv instead of written in assembly."""
     c = Chip(dut); await c.start(); await c.load_sv('uart', BIT=26)

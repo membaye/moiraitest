@@ -111,6 +111,7 @@ Counted plainly: of the 40, lockstep caught 26 and the proofs two more; nine can
 | `self_test_on_internal_wires` | the unmodified I2C controller talks to the unmodified I2C target inside the chip |
 | `eeprom_emulator` | an I2C EEPROM backed by data memory, with the host reading and writing beside it |
 | `spi_flash_emulator` | a 25-series SPI flash memory backed by data memory, at 4 MHz: identification, status, reads from even and odd addresses, a read cut off by CS, the host changing bytes beside it |
+| `uart_fast` | the UART at 6 and 8.57 Mbaud with both directions back to back, and at 12 Mbaud one way at a time; the sender's clock up to 1.6 % off and at every phase against the chip's |
 | `spi_at_10_mhz` | an SPI controller at six cycles to the bit that reads each answer two bits late; with the host's bytes at hand and with the host behind |
 | `quad_spi_flash` | four-bit-wide I/O |
 | `jtag_controller` | reads the IDCODE of an IEEE 1149.1 TAP model, then BYPASS |

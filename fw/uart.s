@@ -4,7 +4,7 @@
 .equ BIT 521                    // 115200 baud at 60 MHz
 uart:   ldi  r7, BIT
         spin rx
-tx:     pin  TX=1
+tx:     pin  TX=1        #r7    // the line at rest for a bit time, whatever is waiting to be sent
 next:   pop  r0, 0
         pin  TX=0        #r7
         setn 8
