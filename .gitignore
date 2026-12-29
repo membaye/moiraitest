@@ -20,3 +20,4 @@ test/trace.vcd
 flow_report/
 formal/*_*/
 formal/*.log
+fpga_build

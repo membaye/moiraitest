@@ -1,19 +1,22 @@
 name: fpga
-
+# Does the chip fit an FPGA, and how fast is it there?  (flow/fpga.sh: an ECP5-85F, no board.)
+# The Tiny Tapeout template built for an iCE40UP5K here, which has 5,280 LUTs; the chip needs four times that.
 on:
   push:
-    # Comment out (or remove) the following line to run the FPGA workflow on every push:
-    branches: none
+    paths: ['src/**', 'flow/fpga.sh', '.github/workflows/fpga.yaml']
   workflow_dispatch:
-
 jobs:
   fpga:
     runs-on: ubuntu-26.04
     steps:
-      - name: checkout repo
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+      - uses: YosysHQ/setup-oss-cad-suite@v3
+      - name: Fit and speed on an ECP5-85F
+        run: sh flow/fpga.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
         with:
-          submodules: recursive
-
-      - name: FPGA bitstream for TT ASIC Sim (ICE40UP5K)
-        uses: TinyTapeout/tt-gds-action/fpga/ice40up5k@ttihp27a
+          name: fpga
+          path: |
+            fpga_build/moirai.config
+            fpga_build/nextpnr.log
+          retention-days: 30
