@@ -195,7 +195,7 @@ module moirai_core #(
   wire [4:0]  lag   = (|lag16[15:5]) ? 5'd31 : lag16[4:0];
   // The latency is the host's, unless the program has said `lat` for its frame: a program that must answer
   // quickly and one that needs every slot there is can then run side by side.
-  wire [4:0]  xlat  = (flat[xf] != 5'd0) ? flat[xf] : cfg_lat;
+  wire [4:0]  xlat  = cfg_lat;
   wire        late  = (lag >= xlat);
   wire [FW-1:0] slot = late ? now[FW-1:0] + 1'b1 : xt[FW-1:0] + xlat[FW-1:0];
 
