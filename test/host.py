@@ -20,6 +20,7 @@ class Chip:
         s.q = [[] for _ in range(4)]; s.qw = [[] for _ in range(4)]; s.qt = [[] for _ in range(4)]; s.trace = []; s.ep = None; s.split = 0; s.haddr = None
         s.reread = 0                             # memory reads done again because a word had not arrived
         s.lossy = False                          # True in a test that makes the host port drop things on purpose
+        s.low = [0, 0, 0]; s.high = [0, 0, 0]   # broken board, planted by a test: pads, outputs as the board sees them, inputs 8-12 stuck low / high
     async def start(s, lat=10, od=0):
         d = s.d; d.ena.value = 1; d.ui_in.value = s.ui; d.uio_in.value = 0xff; d.rst_n.value = 0
         import cocotb
@@ -34,7 +35,7 @@ class Chip:
             await FallingEdge(d.clk)
             o, oe = int(d.uio_out.value), int(d.uio_oe.value)
             s.chip = (o | ~oe) & 0xff; s.chipoe = oe & 0xff
-            s.uo = bits(d.uo_out)
+            s.uo = (bits(d.uo_out) | s.high[1]) & ~s.low[1]
             if os.environ.get('LATE') and int(d.user_project.sys.core.ev_late.value): print('LATE at', s.cyc, ' '.join(f'{a}:{b[2:]}@{l}/{cy % 1000}' for cy, a, b, l in s.trail[-(int(os.environ['LATE']) if os.environ['LATE'].isdigit() else 8):]))
             if os.environ.get('LAGS'):                       # LAGS=1 make: how far behind does each test let the chip fall?
                 k = d.user_project.sys.core
@@ -57,9 +58,9 @@ class Chip:
                 k = d.user_project.sys.core; s.trail = getattr(s, 'trail', [])[-60:]
                 if int(k.xv.value): s.trail.append((s.cyc, int(k.xth.value), hex(int(k.xpc.value)), int(k.lag.value)))
             for h in s.hooks: h()
-            s.bus = s.chip & (s.ext | ~s.exten) & 0xff
+            s.bus = (s.chip & (s.ext | ~s.exten) | s.high[0]) & ~s.low[0] & 0xff
             if s.tape is not None: s.tape.append(s.bus | s.uo << 8)
-            d.uio_in.value = s.bus; d.ui_in.value = s.ui; s.cyc += 1
+            d.uio_in.value = s.bus; d.ui_in.value = (s.ui | s.high[2]) & ~s.low[2]; s.cyc += 1
     def decode(s, pins, stack, show, rate=60e6, skip=0, tape=None):
         """What sigrok's decoders (tools/sigrok.py) make of the recorded pins; None if sigrok-cli is not installed.
         SIGROK_SHOW=n prints the first n annotations."""

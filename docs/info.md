@@ -27,7 +27,7 @@ The host port is an SPI target (mode 0). Read at clk/10 or slower, 6 MHz with a 
 
 Programs in `fw/` (assembly) and `sv/` (SystemVerilog, compiled by `tools/mosv.py`): UART, SPI controller and target, I2C controller, target and EEPROM, 10BASE-T Ethernet, low-speed USB packets, a full-speed USB device that a host can enumerate, CAN with arbitration, SWD host, JTAG, PS/2, quad SPI flash, 1-Wire, WS2812 LEDs, DShot600, DMX512, LIN, I2S, MIDI, NEC and RC-5 infrared, Wiegand, DALI, MDIO, servo and stepper signals, Morse, HDMI CEC, Microwire, a rotary encoder, an EM4100 tag, the DCF77 time signal, baud-rate detection.
 
-Assemble `fw/uart.s`, load it at address 0, start pc 0, and write bytes to address 10. They appear on uo[0] at 115200 baud with a 60 MHz clock. Bytes received on ui[0] arrive as records: read the pointers at 06, read that many words at 09, then write the new read pointer to 06.
+On the demo board, `board/` has a driver for this port in MicroPython and a script that tries a new chip in eight steps (`board/README.md`). By hand: assemble `fw/uart.s`, load it at address 0, start pc 0, and write bytes to address 10. They appear on uo[0] at 115200 baud with a 60 MHz clock. Bytes received on ui[0] arrive as records: read the pointers at 06, read that many words at 09, then write the new read pointer to 06.
 
 `uo[6]` is high when the trace memory has records to read or a flag is set (late, no free thread, a `sig`, trace full, or one of the host port's two below).
 

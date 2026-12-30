@@ -21,3 +21,4 @@ flow_report/
 formal/*_*/
 formal/*.log
 fpga_build
+test/bring_up.json

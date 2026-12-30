@@ -1072,3 +1072,140 @@ async def decoded_by_sigrok(dut):
     assert only or sigrok.decode([[0, 1]], 'uart:rx=0', 'uart') is None or len(seen) == len(zoo.ZOO)
     dut._log.info(f"sigrok agreed on {len(seen)} of {len(zoo.ZOO)}: {' '.join(seen)}" if seen else 'sigrok-cli is not installed: nothing was shown to its decoders')
 
+
+class SimBoard:
+    """What board/board.py is on the demo board, for the simulated chip: the same calls, answered by this
+    testbench.  Every call the script makes, and what it got back, is kept in s.log."""
+    def __init__(s, c):
+        from cocotb.task import resume
+        s.c = c; s.log = []
+        def blocking(name, coro):
+            call = resume(coro)
+            def f(*a):
+                r = call(*a); s.log.append([name, [list(x) if isinstance(x, (bytes, bytearray, list, tuple)) else x for x in a],
+                                            list(r) if isinstance(r, (bytes, bytearray, list, tuple)) else r])
+                return r
+            return f
+        s.blocking = blocking
+        for n in ('xfer', 'uo', 'ui', 'uio', 'pulse'): setattr(s, n, blocking(n, getattr(s, '_' + n)))
+    async def _xfer(s, data): return bytes(await s.c.xfer(list(data)))
+    async def _uo(s): await s.c.clk(2); return s.c.uo
+    async def _ui(s, v): s.c.ui = s.c.ui & ~0x1f | v & 0x1f; await s.c.clk(2)
+    async def _uio(s, v):
+        for k in range(8): s.c.drive(k, None if v is None else v >> k & 1)
+        await s.c.clk(2)
+    async def _pulse(s, k, level):
+        c = s.c; n = 0
+        while (c.uo >> k & 1) == level: await c.clk()
+        while (c.uo >> k & 1) != level: await c.clk()
+        while (c.uo >> k & 1) == level: await c.clk(); n += 1
+        return n / 60e6
+    def spi(s, sck, mosi, miso, cs):
+        c = s.c; c.drive(cs, 1); c.drive(sck, 0); c.drive(mosi, 1)
+        async def xfer(tx, n):
+            c.drive(cs, 0); await c.clk(20); r = []
+            for j, b in enumerate(list(tx) + [0xff] * n):
+                v = 0
+                for i in range(7, -1, -1):
+                    c.drive(mosi, b >> i & 1); await c.clk(8); v = v << 1 | c.pin(miso); c.drive(sck, 1); await c.clk(7); c.drive(sck, 0)
+                if j >= len(tx): r.append(v)
+            await c.clk(16); c.drive(cs, 1); await c.clk(40); return bytes(r)
+        async def close():
+            for k in (sck, mosi, cs): c.drive(k, None)
+        return type('Spi', (), dict(xfer=staticmethod(s.blocking('spi.xfer', xfer)), close=staticmethod(s.blocking('spi.close', close))))
+    def i2c(s, scl, sda):
+        assert (scl, sda) == (0, 1); m = I2CMaster(s.c, 30)
+        async def scan():
+            found = []
+            for a in range(0x08, 0x78):
+                await m.start()
+                if await m.wr(a << 1) == 0: found.append(a)
+                await m.stop()
+            return found
+        async def write(dev, addr, data):
+            await m.start(); assert await m.wr(dev << 1) == 0; assert await m.wr(addr) == 0
+            for b in data: assert await m.wr(b) == 0
+            await m.stop()
+        async def read(dev, addr, n):
+            await m.start(); assert await m.wr(dev << 1) == 0; assert await m.wr(addr) == 0
+            await m.start(); assert await m.wr(dev << 1 | 1) == 0
+            r = [await m.rd(i < n - 1) for i in range(n)]; await m.stop(); return bytes(r)
+        async def close():
+            s.c.drive(0, None); s.c.drive(1, None)
+        return type('I2c', (), {k: staticmethod(s.blocking('i2c.' + k, f)) for k, f in dict(scan=scan, write=write, read=read, close=close).items()})
+
+@cocotb.test()
+async def bring_up(dut):
+    """The files that go on the demo board's computer (board/moirai.py, the driver, and board/bringup.py, the eight
+    steps of a first power-on) run here as they are, against this chip: their SPI transfers go to the host port's
+    pins, and where the board would look at a pin or be the far end of a bus, this testbench is.  Everything the
+    script asked and was told is written to bring_up.json, which test/replay_bringup.py plays back to the same two
+    files under MicroPython, the interpreter on the board.
+
+    Then the board is broken on purpose, one pin at a time: each of the 8 pads, 6 outputs and 5 inputs stuck low and
+    stuck high.  The step that tries the pins has to fail on every one of the 38, name the right group of pins, and
+    leave the step before it passing.  (On RTL only: the chip is the same in all 38, it is the script that is tried.)"""
+    import sys, json
+    from cocotb.task import bridge
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../board'))
+    import moirai, bringup
+    c = Chip(dut); await c.start(); b = SimBoard(c); said = []
+    out = await bridge(lambda: bringup.run(moirai.Moirai(b.xfer), b, said.append))()
+    for line in said: dut._log.info(line)
+    assert [x[0] for x in out] == [f.__name__ for f in bringup.STEPS] and all(ok for _, ok, _ in out), said
+    with open(os.path.join(os.path.dirname(__file__), 'bring_up.json'), 'w') as f: json.dump(dict(calls=b.log, result=[list(x) for x in out]), f)
+    if os.environ.get('GATES') == 'yes': return
+    groups = ('pads 0-7', 'outputs 8-13', 'inputs 8-12'); found = 0
+    for g, n in enumerate((8, 6, 5)):
+        for k in range(n):
+            for stuck in (c.low, c.high):
+                stuck[g] = 1 << k; b = SimBoard(c)
+                out = await bridge(lambda: bringup.run(moirai.Moirai(b.xfer), b, lambda line: None, steps=(bringup.ident, bringup.pins)))()
+                stuck[g] = 0
+                assert out[0][1] and not out[1][1] and out[1][2].startswith('Fail: ' + groups[g]), (groups[g], k, stuck is c.high, out)
+                found += 1
+    dut._log.info(f'{found} stuck pins planted, {found} found by the pins step')
+
+@cocotb.test()
+async def an_edge_every_clock(dut):
+    """What the clock allows, a pin does.  A pulse one cycle long.  A 30 MHz square wave, an edge in every cycle.
+    Thirty-two data bits at one to a cycle, 60 Mbit/s, from two registers back to back.  And a stream that does
+    not end with the registers: 1024 bits out of the data memory at two cycles to the bit, 30 Mbit/s, the nineteen
+    instructions that each sixteen bits cost fitting in their thirty-two cycles.  Nothing late anywhere."""
+    R = random.Random(60); mem = [R.getrandbits(32) for _ in range(32)]
+    c = Chip(dut); await c.start(lat=12); await c.trace_setup(split=64)            # the trace keeps off the words below 64
+    L = await c.load_text('''
+.pin P 8
+fast:   pin  P=0         #20
+        pin  P=1         #1          // one cycle high
+        pin  P=0         #9
+        setn 16
+        pin  P=1         #1
+        pin  P=0         #1   loop1  // an edge in every cycle, sixteen times round
+        ldi  r0, 0xB38F
+        ldi  r1, 0x5A5A
+        nop              #8
+        setn 16
+        out  P, r0       #1   loop0  // a bit in every cycle
+        setn 16
+        out  P, r1       #1   loop0
+        pin  P=0
+        ldi  r3, 64
+        ldi  r2, 0
+        seek r2          #20
+mem:    tget r0                      // sixteen bits from the memory,
+        setn 16
+        out  P, r0       #2   loop0  // two cycles each,
+        djnz r3, mem                 // and the next sixteen follow without a gap
+        pin  P=0   end
+''')
+    await c.mem_write(0, mem); c.tape = []
+    await c.go(L['fast']); await c.clk(2300)
+    t = [x >> 8 & 1 for x in c.tape]; i = t.index(1)
+    assert t[i:i + 10] == [1] + [0] * 9, 'a pulse of one cycle'
+    assert t[i + 10:i + 42] == [1, 0] * 16, '30 MHz'
+    bits = [0xB38F >> k & 1 for k in range(16)] + [0x5A5A >> k & 1 for k in range(16)]
+    assert t[i + 42:i + 50] == [0] * 8 and t[i + 50:i + 82] == bits, '32 bits at 60 Mbit/s'
+    j = i + 82 + 20; want = [w >> k & 1 for w in mem for k in range(32)]
+    assert t[i + 82:j] == [0] * 20 and t[j:j + 2048] == [b for b in want for _ in range(2)] and not any(t[j + 2048:]), '1024 bits at 30 Mbit/s'
+    assert await c.flags() == 0 and await c.lag() < 12, (hex(await c.flags()), await c.lag())

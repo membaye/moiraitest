@@ -11,7 +11,7 @@ jobs:
 
       - name: Install iverilog
         shell: bash
-        run: sudo apt-get update && sudo apt-get install -y iverilog sigrok-cli    # sigrok: protocol decoders written by others (tools/sigrok.py)
+        run: sudo apt-get update && sudo apt-get install -y iverilog sigrok-cli micropython    # sigrok: protocol decoders written by others (tools/sigrok.py); micropython: the board's interpreter
 
       # Set Python up and install cocotb
       - name: Setup python
@@ -32,6 +32,14 @@ jobs:
           make
           # make will return success even if the tests fail, so check results.xml for failed tests
           python -m cocotb_tools.check_results results.xml
+
+      # The files for the demo board (board/), under the interpreter that runs on it, answered from the
+      # record the bring_up test has just made; then once more through board.py on stand-ins for the board.
+      - name: Board files under MicroPython
+        run: |
+          python3 tools/mkimage.py --check
+          micropython test/replay_bringup.py
+          micropython test/replay_bringup.py --board
 
       - name: Test Summary
         uses: test-summary/action@v2.6
