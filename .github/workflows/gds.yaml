@@ -116,8 +116,8 @@ jobs:
 
   # The tests once more on the netlist, now with the layout's delays: those of the slow corner, where a late
   # signal is the danger, and those of the fast corner, where an early one is (test/Makefile's SDF=,
-  # docs/VERIFICATION.md).  Some eight times slower than at zero delay, so in ten parts (test/parts.py), and
-  # only on the branches a layout is submitted from.
+  # docs/VERIFICATION.md).  About twice as slow as at zero delay, so in five parts side by side (test/parts.py),
+  # and only on the branches a layout is submitted from.
   gl_sdf:
     needs: gds
     if: github.ref_name == 'main' || github.ref_name == 'layout' || github.ref_name == 'host' || github.event_name == 'workflow_dispatch'
@@ -126,7 +126,7 @@ jobs:
       fail-fast: false
       matrix:
         corner: [nom_slow_1p08V_125C, nom_fast_1p32V_m40C]
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        part: [0, 1, 2, 3, 4]
     permissions:
       actions: read
       contents: read
