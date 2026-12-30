@@ -84,6 +84,86 @@ jobs:
       - name: GL test
         uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
 
+  # Is the netlist of this layout the same machine as the RTL?  A proof, register by register, with planted
+  # faults to see that it would notice (formal/lec.py, docs/VERIFICATION.md).
+  lec:
+    needs: gds
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PDK_COMMIT: e73adb4045731ddec21634146d536380057f6a26
+    steps:
+      - uses: actions/checkout@v7
+      - name: The netlist of this layout
+        run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n GDS_logs -D art
+          cp art/runs/wokwi/final/nl/*.nl.v netlist.v; ls -la netlist.v
+      - name: The cells' library, from the PDK at the commit the layout used
+        run: curl -sSfL -o cells.lib "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/$PDK_COMMIT/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib"
+      - uses: YosysHQ/setup-oss-cad-suite@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Netlist against RTL
+        run: set -o pipefail; python3 formal/lec.py netlist.v cells.lib lec_work 24 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: What the proof left
+        if: failure()
+        run: |
+          grep -h "ERROR" lec_work/*.log | head -5 || true
+          grep -h -B1 "failed\." lec_work/equiv.*.log | grep "Trying" | head -40 || true
+
+  # The tests once more on the netlist, now with the layout's delays: those of the slow corner, where a late
+  # signal is the danger, and those of the fast corner, where an early one is (test/Makefile's SDF=,
+  # docs/VERIFICATION.md).  Some eight times slower than at zero delay, so in ten parts (test/parts.py), and
+  # only on the branches a layout is submitted from.
+  gl_sdf:
+    needs: gds
+    if: github.ref_name == 'main' || github.ref_name == 'layout' || github.ref_name == 'host' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        corner: [nom_slow_1p08V_125C, nom_fast_1p32V_m40C]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PDK_COMMIT: e73adb4045731ddec21634146d536380057f6a26
+    steps:
+      - uses: actions/checkout@v7
+      - name: The netlist of this layout and its delay files
+        run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n GDS_logs -D art
+          cp art/runs/wokwi/final/nl/*.nl.v test/gate_level_netlist.v
+          cp art/runs/wokwi/final/sdf/${{ matrix.corner }}/*.sdf corner.sdf; ls -la corner.sdf
+      - name: The cells' simulation models, from the PDK at the commit the layout used
+        run: |
+          base=https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/$PDK_COMMIT/ihp-sg13cmos5l/libs.ref
+          for f in sg13cmos5l_stdcell/verilog/sg13cmos5l_stdcell.v sg13cmos5l_stdcell/verilog/sg13cmos5l_udp.v sg13cmos5l_io/verilog/sg13cmos5l_io.v; do
+            mkdir -p pdk/ihp-sg13cmos5l/libs.ref/$(dirname $f); curl -sSfL -o pdk/ihp-sg13cmos5l/libs.ref/$f $base/$f
+          done
+      - name: Icarus Verilog (the build the gate-level job uses), cocotb, sigrok
+        run: |
+          wget -q https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb
+          sudo apt-get update -qq && sudo apt-get install -y ./iverilog_13.0-1_amd64.deb sigrok-cli > /dev/null
+          pip install -q -r test/requirements.txt
+      - name: Part ${{ matrix.part }} with the delays of ${{ matrix.corner }}
+        env:
+          MOIRAI_CLK_HIGH: 13400
+        run: |
+          python3 test/parts.py ${{ matrix.part }} | tee -a "$GITHUB_ENV" > part.env; cat part.env; export $(cat part.env)
+          cd test
+          make GATES=yes PDK_ROOT=$PWD/../pdk SDF=$PWD/../corner.sdf SDF_MTM=${{ contains(matrix.corner, 'slow') && 'max' || 'min' }} > sdf.log 2>&1 || true
+          grep -c "SDF ERROR\|SDF WARNING" sdf.log | sed 's/^/lines of complaint from the delay file: /' || true
+          grep "SDF ERROR\|SDF WARNING" sdf.log | sed 's/[0-9][0-9]*/N/g' | sort | uniq -c | sort -rn | head -6 | cut -c1-200 || true
+          grep "folded\|\*\* \|sigrok agreed\|assert\|Error" sdf.log | cut -c1-240 | tail -60
+          (echo '```'; grep "\*\* TESTS=" sdf.log; echo '```') >> "$GITHUB_STEP_SUMMARY"
+          grep -q "FAIL=0 " sdf.log && ! grep -q "PASS=0 " sdf.log
+
   viewer:
     needs: gds
     runs-on: ubuntu-26.04

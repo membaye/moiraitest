@@ -12,8 +12,6 @@ jobs:
         include:
           - {corner: nom_slow_1p08V_125C, mtm: max, iv: tt}
           - {corner: nom_fast_1p32V_m40C, mtm: min, iv: tt}
-          - {corner: nom_slow_1p08V_125C, mtm: max, iv: oss}
-          - {corner: nom_fast_1p32V_m40C, mtm: min, iv: oss}
     permissions:
       actions: read
       contents: read
@@ -47,8 +45,7 @@ jobs:
       - name: What the fold does to the file
         run: |
           python3 test/sdf_fold.py art/runs/wokwi/final/sdf/${{ matrix.corner }}/tt_um_moirai__${{ matrix.corner }}.sdf ${{ matrix.mtm }} /tmp/f.sdf
-          grep -c IOPATH /tmp/f.sdf; grep -m3 -B2 -A8 'INSTANCE clkbuf_0_clk)' /tmp/f.sdf; grep -m1 -A3 'RM_IHP' /tmp/f.sdf
-          grep 'INTERCONNECT' art/runs/wokwi/final/sdf/${{ matrix.corner }}/*.sdf | grep -v 'INTERCONNECT [^ ]* [^ ]* ([^)]*) ([^)]*))' | head -5 || true
+          grep -c IOPATH /tmp/f.sdf; grep -c 'RM_IHP\|TIMINGCHECK\|INTERCONNECT' /tmp/f.sdf || true; tail -12 /tmp/f.sdf
       - name: Two tests with the delays of ${{ matrix.corner }}
         env:
           MOIRAI_CLK_HIGH: 13400
@@ -59,4 +56,6 @@ jobs:
           time make GATES=yes PDK_ROOT=$PWD/../pdk SDF=$PWD/../art/runs/wokwi/final/sdf/${{ matrix.corner }}/tt_um_moirai__${{ matrix.corner }}.sdf SDF_MTM=${{ matrix.mtm }} > sdf.log 2>&1 || true
           grep -v "window in" sdf.log | grep -i "sdf\|warning\|error\|folded" | sed 's/[0-9][0-9]*/N/g' | sort | uniq -c | sort -rn | head -30 | cut -c1-260
           grep -v "window in\|SDF" sdf.log | tail -40 | cut -c1-220
-          grep -q "FAIL=0" sdf.log
+          grep "SDF: an output\|sigrok agreed" sdf.log | tail -5
+          grep -c "SDF ERROR" sdf.log || true
+          grep -q "FAIL=0" sdf.log && ! grep -q "SDF ERROR" sdf.log

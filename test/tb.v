@@ -31,6 +31,17 @@ module tb ();
   wire [7:0] uio_out;
   wire [7:0] uio_oe;
 
+`ifdef SDF_FILE
+  // How long after the clock's rising edge do the outputs still move?  Each new longest time is printed.
+  // The tests read the outputs on the falling edge (test/host.py), which has to come after the last of them.
+  realtime t_clk = 0, t_out = 0;
+  always @(posedge clk) t_clk = $realtime;
+  always @(uo_out or uio_out or uio_oe)
+    if (rst_n === 1'b1 && $realtime - t_clk > t_out) begin
+      t_out = $realtime - t_clk; $display("SDF: an output moved %0.3f ns after the clock", t_out);
+    end
+`endif
+
   // Replace tt_um_moirai with your module name:
   tt_um_moirai user_project (
       .ui_in  (ui_in),    // Dedicated inputs
