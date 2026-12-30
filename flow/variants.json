@@ -1,6 +1,6 @@
 {
   "base": {"note": "src/config.json as checked in: 14 threads, the kernel with the write-back of 28 December, synthesis restructured for depth (src/synth_d4n.abc), timing repair asked for 8 ns of slack after the clock tree and 6 ns after global routing, hold repair to 0.15 and 0.1 ns (sweep run d4nm6h15 of 28 December: 106.1 MHz typical, 65.3 slow, 153.3 fast)"},
-  "rc25": {"note": "assumed wire capacitance 25 % above the PDK's instead of 35 %", "config": {"LAYERS_RC": {"*": {"Metal1": {"res": 0.00084375, "cap": 8.598e-05}, "Metal2": {"res": 0.000515, "cap": 0.000116275}, "Metal3": {"res": 0.000515, "cap": 0.000115}, "Metal4": {"res": 0.000515, "cap": 0.000114735}}}}},
+  "rc35": {"note": "assumed wire capacitance 35 % above the PDK's, as the base had until 30 December, instead of 25 %", "config": {"LAYERS_RC": {"*": {"Metal1": {"res": 0.00084375, "cap": 9.2858e-05}, "Metal2": {"res": 0.000515, "cap": 0.000125577}, "Metal3": {"res": 0.000515, "cap": 0.0001242}, "Metal4": {"res": 0.000515, "cap": 0.000123914}}}}},
   "rc45": {"note": "assumed wire capacitance 45 % above the PDK's", "config": {"LAYERS_RC": {"*": {"Metal1": {"res": 0.00084375, "cap": 9.9737e-05}, "Metal2": {"res": 0.000515, "cap": 0.000134879}, "Metal3": {"res": 0.000515, "cap": 0.0001334}, "Metal4": {"res": 0.000515, "cap": 0.000133093}}}}},
   "d56": {"note": "placement density 56 instead of 58", "config": {"PL_TARGET_DENSITY_PCT": 56}},
   "d60": {"note": "placement density 60", "config": {"PL_TARGET_DENSITY_PCT": 60}},

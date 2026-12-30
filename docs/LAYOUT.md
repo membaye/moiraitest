@@ -14,6 +14,16 @@ it, and how to run the next experiment. The newest runs are first.
 
 ## Runs 112 to 166, 28 December: what a layout's speed is made of, and 65 MHz at the slow corner
 
+**The chip as revised after a review (29 and 30 December).** Four changes were built and verified: the host port clamps the latency to 1..16, the dedicated outputs and the interrupt leave from flip-flops, a frame can have a latency of its own (`lat`), and a thread far behind no longer waits for a time already past. All four together (branch `rev2`) and the first two alone (branch `rev2a`) were each laid out with the settings of the layout on `main` and with ten neighbours. Clock at the slow corner, MHz:
+
+| | base | `m75` | `m97` | `hold10` | `hold20` | `rc25` | `rc45` | `d56` | `d60` | `t13` | `t12` |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| the chip on `main` (28 December) | 65.3 | 65.3 | 70.2 | 70.9 | 72.6 | not finished | 70.9 | 58.5 | not routed | not finished | not finished |
+| all four changes (`rev2`) | 54.8 | 62.9 | 57.4 | not finished | 53.6 | not finished | not finished | not finished | not finished | 66.7 | 68.9 |
+| the first two (`rev2a`) | 63.3 (the job ran out of its six hours after the layout was written) | 60.0 (one endpoint short) | not finished | 71.3 | not finished | **69.3** | 68.7 | not finished | 66.7 | 69.4 | 71.0 |
+
+("Not finished": still in timing repair or routing when the 330 minutes of a job ran out.) With all four changes the layout loses about 10 MHz and half the runs do not finish; with the first two it is where it was. Neither of the other two changes lies on the path that fails (instruction register to the threads' program counters), so the cost is not understood, and they stay on `rev2` until each has had a layout of its own. For `rev2a` the base is now `rc25` (wire capacitance assumed 25 % above the PDK's, not 35 %): 111.3 / 69.3 / 166.2 MHz, +2.162 ns at the slow corner, hold +0.156 ns at the fast one, 38,572 cells, 597,758 um2, in 3 h 40 min. It is the best of the ten that also keeps 0.15 ns of hold at the fast corner (`hold10` is 2 MHz faster with +0.092). That is a choice among draws, and is said as one.
+
 **The power grid of the finished layout** (29 December; the layout on `main`). The flow's own check of the power grid runs before the step that extends the stripes over the two memories, so it reports the memories as unconnected and its result is set aside (`ERROR_ON_PDN_VIOLATIONS` 0, `RUN_IRDROP_REPORT` false). The `gds` workflow now asks OpenROAD the same question of the finished layout (`flow/power_grid.tcl`, step "Power grid"):
 
 - **Ground (VGND): every shape is connected.**
