@@ -30,19 +30,21 @@ it, and how to run the next experiment. The newest runs are first.
 |---|---|---|---|---|
 | base | 111.3 / 69.3 / 166.2 | +2.162 | +0.156 | 38,572, 597,758 |
 | `m75` (7 and 5 ns asked of repair, not 8 and 6) | 98.5 / 61.3 / 149.1 | +0.283 | +0.164 | 37,896, 582,718 |
-| `m97` (9 and 7 ns) | not finished: still in timing repair when the job's 330 minutes ran out | | | |
+| `m97` (9 and 7 ns) | not finished, twice: still in timing repair after 330 minutes the first time, in detailed routing the second | | | |
 | `hold10` (hold repair aiming at 0.10 and 0.05 ns) | 109.0 / 68.0 / 166.7 | +1.903 | +0.086 | 37,356, 578,015 |
 | `hold20` (0.20 and 0.15 ns) | 105.6 / 65.1 / 160.7 | +1.229 | +0.214 | 39,024, 605,338 |
-| `rc35` (wire capacitance assumed 35 % above the PDK's: the base until now) | not finished here; as the base of this chip it gave 101.1 / 63.3 / 150.2 after six hours | | | |
+| `rc35` (wire capacitance assumed 35 % above the PDK's: the base until now) | 101.1 / 63.3 / 150.2 (the second time; the first did not finish) | +0.793 | +0.146 | 38,892, 605,786 |
 | `rc45` (45 %) | 110.9 / 68.7 / 167.1 | +2.051 | +0.158 | 38,711, 600,966 |
 | `d56` (placement density 56, not 58) | 103.8 / 65.0 / 154.1 | +1.216 | +0.143 | 38,611, 596,323 |
 | `d60` (density 60) | 101.5 / 62.7 / 154.6 | +0.649 | +0.081 | 38,599, 596,600 |
 | `t13` (13 threads) | 102.6 / 63.6 / 155.6 | +0.887 | +0.150 | 38,092, 586,824 |
 | `t12` (12 threads) | 102.6 / 64.5 / 153.2 | +1.092 | +0.162 | 37,982, 583,252 |
 
-Eight of ten finished and every one of the eight meets 60 MHz at the slow corner; the base is the best of them. (Fewer threads did not help this time: the two smaller builds are slower than the base, which says how much of a layout is drawn.)
+Nine of ten finished and every one of the nine meets 60 MHz at the slow corner; the base is the best of them. (Fewer threads did not help this time: the two smaller builds are slower than the base, which says how much of a layout is drawn.)
 
-**The other two changes, each alone, on this base** (branches `rev2a-b` and `rev2a-dq`, 30 December): the timed wait compared with the whole lag, and a frame's latency decided a stage early and carried down the pipeline in a register so that it adds nothing to stage X. Neither layout finished in the six hours a job has (the base takes 3 h 40 min): one was still in detailed routing, the other had not reported timing. A small change in the kernel is enough to tip this design from a layout that closes into one that does not finish in the time there is, so both stay out, and the README lists what they would have cured as limits.
+**The same sweep, run twice.** The ten neighbours were laid out once on the commit before and once on this one, which differ in no source of the layout. The eight that finished both times came out the same to the last digit of every number in the table: for given sources and settings the flow is repeatable, and "one layout is one draw" is about settings, not chance. What does vary is how long a job takes. The base took 3 h 40 min on one machine and 5 h 10 min on another, and one of them reached the same point of timing repair in 1 h 08 min where the other needed 2 h 04 min; `rc35` ran out of its six hours the first time and finished in 4 h 35 min the second. So a job that stops at the six-hour limit has shown that the layout is slow to make, not that it cannot be made.
+
+**The other two changes, each alone, on this base** (branches `rev2a-b` and `rev2a-dq`, 30 December): the timed wait compared with the whole lag, and a frame's latency decided a stage early and carried down the pipeline in a register so that it adds nothing to stage X. Neither layout finished in the six hours a job has (the base takes 3 h 40 min to 5 h 10 min, by the machine): one was still in detailed routing, the other had not reported timing. Both stay out, and the README lists what they would have cured as limits. After the sweep above had shown how much the time of a job depends on the machine it lands on, both were started again (30 December); what they give is recorded here when they end.
 
 **The power grid of the finished layout** (29 December; the layout on `main`). The flow's own check of the power grid runs before the step that extends the stripes over the two memories, so it reports the memories as unconnected and its result is set aside (`ERROR_ON_PDN_VIOLATIONS` 0, `RUN_IRDROP_REPORT` false). The `gds` workflow now asks OpenROAD the same question of the finished layout (`flow/power_grid.tcl`, step "Power grid"):
 

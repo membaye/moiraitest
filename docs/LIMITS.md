@@ -47,25 +47,27 @@ Closing it would take a path from pins to pins that does not pass through an ins
 
 ## 5. The area: nothing more goes in
 
-The slot is 8 x 4 tiles. The layout that is submitted fills 58.1 % of what the two memories leave, with 38,572 cells, and takes between three and six hours to lay out. Six hours is the limit of the job that builds the submission. What happened when the design was made larger:
+The slot is 8 x 4 tiles. The layout that is submitted fills 58.1 % of what the two memories leave, with 38,572 cells, and takes between 3 h 40 min and 5 h 10 min to lay out, depending on the machine the job lands on. Six hours is the limit of the job that builds the submission. What happened when the design was made larger:
 
 | Change | Result |
 |---|---|
 | 16 threads in place of 14 | laid out many times: 52.7 MHz at the slow corner, 56.8 at best, whatever was asked of timing repair. On the kernel as rebuilt for speed since, the 16-thread layouts stopped in detailed routing |
 | The four changes of the 29 December review together | laid out; 54.8 MHz at the slow corner, 15 paths short by 1.7 ns |
-| A latency for each frame, alone (two attempts, the second with the value carried in the pipeline) | neither layout finished in six hours |
-| The cure for the stall after lateness, alone (two attempts) | neither layout finished in six hours |
+| A latency for each frame, alone (two attempts, the second with the value carried in the pipeline) | neither layout finished in six hours; started again on 30 December |
+| The cure for the stall after lateness, alone (two attempts) | neither layout finished in six hours; started again on 30 December |
 | Two changes of that review that add almost nothing (a clamp on the latency, pins that reset to zero) | laid out; this is the chip submitted |
 
-And made smaller: 13 and 12 threads give 63.6 and 64.5 MHz at the slow corner against 69.3 for 14, so threads are not what fills it. The same 14-thread design was laid out with eight neighbouring settings: six finished, at 61.3 to 68.7 MHz, and two did not finish in six hours ([LAYOUT.md](LAYOUT.md)). One layout is one draw, and the one submitted is the best of them.
+And made smaller: 13 and 12 threads give 63.6 and 64.5 MHz at the slow corner against 69.3 for 14, so threads are not what fills it. The same 14-thread design was laid out with eight neighbouring settings: seven finished, at 61.3 to 68.7 MHz, and one did not, either time it was tried ([LAYOUT.md](LAYOUT.md)). One layout is one draw, and the one submitted is the best of them.
 
-The chip is therefore at the size where the flow still closes. Each of the limits in the README that could be lifted by more logic (one latency for the whole chip, the stall after lateness, the reaction time of section 4) has been weighed against that, and two of them tried.
+How hard this evidence is: the four changes together are measured, and they cost 10 MHz. The two changes alone are not measured. A job that runs out of its six hours shows a layout that is slow to make, and the same layout has taken 3 h 40 min on one machine and more than five hours on another; one neighbour ran out of time once and finished the next time. So "nothing more goes in" is shown for the larger additions and only suspected for the two small ones, which is why they have been started again.
+
+What is certain is the direction: every addition tried has made the layout slower to make or slower to run, and the chip as submitted keeps 2.2 ns at the slow corner. The limits in the README that more logic could lift (one latency for the whole chip, the stall after lateness, the reaction time of section 4) have each been weighed against that.
 
 ## What follows
 
 - Against the clock (sections 1 and 2) the chip is at the bound: edges on any cycle, and reception that works to within a third of a nanosecond of what the sampling allows.
 - Against the single fetch per clock (section 3) it is at the bound for bursts and a factor of two under it for an endless stream on one wire.
 - For answering a pin (section 4) it is a factor of two to three under what wired logic would do. That is the price of doing every protocol in a program, and the place a later version should spend its area.
-- More threads, more memory, a second latency: each needs area or timing that this slot and this flow do not have (section 5).
+- More threads and more memory need area or timing that this slot and this flow do not have. A latency for each frame is the one addition still being tried (section 5).
 
 So the factors still open are twos and threes, and each needs a larger slot or a longer flow. There is no factor of ten.
