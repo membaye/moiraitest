@@ -17,3 +17,13 @@ jobs:
       # "sh" because a checkout made on Windows loses the executable bit
       - run: sh sim/build.sh
       - run: python3 tools/lockstep.py 20000 ${{ github.run_id }}
+
+  # How much of the kernel and the trace memory the random programs reach (docs/VERIFICATION.md).
+  # A fixed seed, so that a line or branch that stops being reached is a failure and not chance.
+  coverage:
+    runs-on: ubuntu-24.04
+    name: what lockstep reaches
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y verilator
+      - run: sh sim/coverage.sh 3000 cov

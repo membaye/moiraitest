@@ -3,12 +3,21 @@
 #include "Vsys_top.h"
 #include "Vsys_top___024root.h"
 #include "verilated.h"
+#if VM_COVERAGE
+#include "verilated_cov.h"
+#endif
 #include <cstdio>
 #include <vector>
 #include <cstdint>
 #define CORE(x) r->sys_top__DOT__sys__DOT__core__DOT__##x
 #define TAPE(x) r->sys_top__DOT__sys__DOT__tape__DOT__##x
-static uint32_t rd() { uint32_t v; if (fread(&v, 4, 1, stdin) != 1) exit(0); return v; }
+static void done() {
+#if VM_COVERAGE
+  Verilated::threadContextp()->coveragep()->write(getenv("MOIRAI_COV") ? getenv("MOIRAI_COV") : "coverage.dat");   // sim/coverage.sh
+#endif
+  exit(0);
+}
+static uint32_t rd() { uint32_t v; if (fread(&v, 4, 1, stdin) != 1) done(); return v; }
 int main(int, char**) {
   Vsys_top d;
   auto* r = d.rootp;

@@ -67,6 +67,20 @@ Looking for other places where the port could fall behind without saying so foun
 
 The first version of the new read logic asked for the next word a byte too early. The clock edge that ends every read then took a word nobody was reading, and `self_test_on_internal_wires` failed within minutes. That fault is now one of the planted ones (section 8). Two tests make the port fall behind on purpose: `host_read_while_the_trace_is_busy`, in which a pin that changes in every cycle keeps the memory port busy, so the read is flagged, done again and right; and `host_port_says_what_it_dropped`.
 
+### What the random programs reach, counted
+
+A random test is only as wide as its generator. `sh sim/coverage.sh` builds the lockstep simulation with Verilator's counters on and runs 3000 programs through it (CI does this on every push, with a fixed seed):
+
+| | reached | not reached |
+|---|---|---|
+| Lines of the kernel, the trace memory and the memory wrapper | 126 of 130 | a function worked out when the design is built (2 lines), and what `kill` from the host does (2) |
+| Branches | 181 of 188 | seven that only the host can take: clear the flags (2), stop every thread, a byte arriving for a thread that waits in `pop`, an edge record lost, the read pointer moved, a write to the word a thread has just fetched |
+| Signal bits that went both ways | 4349 of 4664, 93.2 % | constants of the structure (a thread is not its own ancestor, the ids at the leaves of the choosing tree, bits of a shift that are always zero), the host's inputs, and the upper 22 bits of the epoch, which a short run does not reach |
+
+Each line and branch not reached is listed in `tools/coverage.py` with its reason and with the test or proof that covers it instead; the run fails if one appears that is not on the list. The byte arriving for a waiting `pop` is there on principle: when it arrives is real time, which the model does not have, so lockstep fills the FIFOs before a run and leaves that wake to the proofs of the waits and to every protocol test that sends.
+
+The first count, on 30 December, was 91.7 % of bits, and what was missing showed two holes in the generator. Every random program lay in the first 64 words of the memory, so the upper three bits of most threads' program counters never moved; and inputs 12 to 15 were never driven. Half the programs are now placed elsewhere, some across a carry of the counter and some up against the end of the memory, and all sixteen inputs move. Lockstep passed 20,000 programs after the change (1.7 million instructions, 15 million cycles): nothing was wrong in those places, but until then nothing had looked.
+
 ## 2. Does lockstep notice bugs? Plant some
 
 `tools/mutate.py` changes one operator in the kernel or the trace memory (`&` to `|`, `==` to `!=`, an off-by-one), rebuilds, and runs lockstep. A planted bug that survives is a gap in the tests.

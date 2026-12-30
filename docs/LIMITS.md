@@ -41,9 +41,9 @@ This is the one place where the chip is clearly short of what the clock allows.
 
 An edge on a pad is known to a thread four cycles later (the pad is sampled, passes two synchronising flip-flops, and is filed in the history), and what the thread then writes appears on its pad after the latency, five cycles at the least for a reaction of two instructions. Nine cycles, 150 ns. Logic wired for one protocol, with the same two synchronising flip-flops, could answer in four.
 
-So what has to answer an edge is slower here than in a dedicated block by a factor of two to three: the SPI target runs at 5 MHz and the flash emulator at 4 MHz, where a wired SPI target on this clock would reach about 15 MHz. Protocols that are timed by their own clock (UART, USB, Ethernet, CAN) do not pay this, because their next edge is predicted and not answered.
+So what has to answer an edge is slower here than in a dedicated block by a factor of two to three: the SPI target runs at 5 MHz and the flash emulator at 4 MHz, where a wired SPI target on this clock would reach 12 to 15 MHz. Protocols that are timed by their own clock (UART, USB, Ethernet, CAN) do not pay this, because their next edge is predicted and not answered.
 
-Closing it would take a second, shorter path from pins to pins inside the kernel. That is new logic in the part of the chip that sets its speed, and section 5 applies.
+Closing it would take a path from pins to pins that does not pass through an instruction: an output shifted by the edge itself, a shift register beside the kernel. It would bring those two rows to about 10 MHz and change nothing else, and it is logic for one family of protocols, which is what this chip set out not to have. A general cure, a waiting thread whose next instruction is already fetched, is new logic in the part of the kernel that sets the chip's speed, and section 5 applies.
 
 ## 5. The area: nothing more goes in
 

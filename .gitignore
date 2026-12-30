@@ -22,3 +22,5 @@ formal/*_*/
 formal/*.log
 fpga_build
 test/bring_up.json
+sim/obj_cov/
+sim/obj_cov.log

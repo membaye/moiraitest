@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from golden import Golden, Livelock
 NT = int(os.environ.get('MOIRAI_NT', 14))      # threads in the build under test: MOIRAI_NT=16 sh sim/build.sh
 from tape import decode
-SIM = os.path.join(os.path.dirname(__file__), '../sim/obj/sys_tb')
+SIM = os.environ.get('MOIRAI_SIM') or os.path.join(os.path.dirname(__file__), '../sim/obj/sys_tb')      # sim/coverage.sh points this at a build that counts
 END = 0xF << 28 | 7 << 25
 
 class Case:
@@ -318,6 +318,16 @@ def root(prog, sp, R=None):
     b = len(prog); gap = (lambda: 0) if R is None or R.random() < .2 else (lambda: R.choice([6, 9, 14, 22, 35]) << 18)
     return prog + [6 << 28 | gap() | f << 14 | 1 << 13 | pc for pc, f in sp] + [END], [(b, 0)]
 
+def moved(prog, spawns, base):
+    """The same program at another place in the memory: every address in it (branch, call, spin, cut and usurp
+    targets, and where the host starts it) moved by base, the rest of the 512 words full of END as before."""
+    out = []
+    for w in prog:
+        op = w >> 28
+        if (op == 3 and (w >> 14 & 15) != 14) or op == 6 or (op == 7 and w >> 9 & 1): w = w & ~511 | ((w & 511) + base) & 511
+        out.append(w)
+    return [END] * base + out + [END] * (512 - base - len(out)), [(pc + base, f) for pc, f in spawns]
+
 def sync_prog(R):
     """Receivers that follow a line: delays marked sync, on pins that carry bit streams (see line_pins).
     Each thread loads a bit time and then samples, branches and waits in a loop, so that most of its
@@ -371,7 +381,7 @@ def make(seed, cyc=1500):
     act = R.choice([.01, .05, .2])
     v = 0; c.pins = []
     for _ in range(cyc):
-        if R.random() < act: v ^= 1 << R.randrange(12)
+        if R.random() < act: v ^= 1 << R.randrange(16)
         c.pins.append(v)
     sp = [(R.randrange(len(prog)), R.randrange(4)) for _ in range(R.randrange(1, 5))]
     if ladder: sp = [(0, R.randrange(4))]
@@ -384,6 +394,8 @@ def make(seed, cyc=1500):
     if c.fam and R.random() < .7: c.lat = 16                           # room for several threads at one instant
     if not c.fam and not c.line and (len(prog) > 40 or R.random() < .3): sp += [(len(prog) - 7 if len(prog) not in (8, 16, 40) else 0, 0)]
     c.prog, c.spawns = root(prog, sp, R)
+    if R.random() < .5:                                                # half the programs lie somewhere else than at word 0,
+        c.prog, c.spawns = moved(c.prog, c.spawns, R.choice([R.randrange(512 - len(c.prog)), 512 - len(c.prog), 250, 60]))    # some across a carry of the counter or up against the end
     c.t0 = R.choice([0, 0, 4096 - R.randrange(1400), 65536 - R.randrange(1400), 5 * 65536 + 12288 - R.randrange(1400)])
     c.det = R.random() < .5; c.mark = R.random() < .5
     c.mem = [R.getrandbits(16) for _ in range(1024)]
