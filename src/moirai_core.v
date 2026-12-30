@@ -426,7 +426,7 @@ module moirai_core #(
 
   // A join must see the family as this same instruction leaves it.
   wire childless = (desc == {NT{1'b0}} & ~(do_spin & any_free)) | (op == O_CUT & ~ir[16]);
-  wire at_once = sin ? (sadv <= {13'd0, sk}) : is_t ? (dly <= {11'd0, lag}) : is_w ? hfound : (joins & childless);
+  wire at_once = sin ? (sadv <= {13'd0, sk}) : is_t ? (dly <= lag16) : is_w ? hfound : (joins & childless);
   wire [15:0] nt = sin ? now - {12'd0, sk} + sadv[15:0] : is_t ? xt + dly : is_w ? now - {12'd0, hk} : xt;
 
   // ------------------------------------------------------------ thread pick
