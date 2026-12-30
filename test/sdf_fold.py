@@ -52,6 +52,8 @@ def main(src, mode, dst):
         out.append(' (CELL\n  (CELLTYPE "%s")\n  (INSTANCE%s)\n%s\n )\n' % (kind, ' ' + inst if inst else '', body))
     out.append(text[pos:]); open(dst, 'w').write(''.join(out))
     clock = max([hi - lo for k, (lo, hi) in spread.items() if 'clk' in k] or [0.0])
+    odd = [l.strip() for l in text.split('\n') if 'INTERCONNECT' in l and not pat.search(l)]
+    if odd: sys.stderr.write('%d wire entries not understood and left out, the first: %s\n' % (len(odd), odd[0]))
     sys.stderr.write('%d wire branches folded into %d cells; largest difference between the branches of one clock net: %.3f ns\n' % (
         len(pat.findall(text)), cells, clock))
     print(int(round(pick(sram) * 1000)) if sram else 0)
