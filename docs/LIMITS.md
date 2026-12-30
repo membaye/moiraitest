@@ -53,8 +53,8 @@ The slot is 8 x 4 tiles. The layout that is submitted fills 58.1 % of what the t
 |---|---|
 | 16 threads in place of 14 | laid out many times: 52.7 MHz at the slow corner, 56.8 at best, whatever was asked of timing repair. On the kernel as rebuilt for speed since, the 16-thread layouts stopped in detailed routing |
 | The four changes of the 29 December review together | laid out; 54.8 MHz at the slow corner, 15 paths short by 1.7 ns |
-| A latency for each frame, alone (two attempts, the second with the value carried in the pipeline) | neither layout finished in six hours; started again on 30 December |
-| The cure for the stall after lateness, alone (two attempts) | neither layout finished in six hours; started again on 30 December |
+| A latency for each frame, alone (two attempts, the second with the value carried in the pipeline) | no layout finished in six hours; the second attempt, run twice, got as far as antenna repair after routing |
+| The cure for the stall after lateness, alone (two attempts) | no layout finished in six hours; the second attempt, run twice, was in detailed routing both times |
 | Two changes of that review that add almost nothing (a clamp on the latency, pins that reset to zero) | laid out; this is the chip submitted |
 
 And made smaller: 13 and 12 threads give 63.6 and 64.5 MHz at the slow corner against 69.3 for 14, so threads are not what fills it. The same 14-thread design was laid out with eight neighbouring settings: seven finished, at 61.3 to 68.7 MHz, and one did not, either time it was tried ([LAYOUT.md](LAYOUT.md)). One layout is one draw, and the one submitted is the best of them.
