@@ -23,7 +23,7 @@ class Golden:
         s.prog = list(prog) + [0xF << 28 | 7 << 25] * (512 - len(prog))
         s.lat, s.od, s.nt = lat, od, nt
         s.th = [Th() for _ in range(nt)]
-        s.r = [0] * 32; s.crc = [0]*4; s.poly = [0]*4; s.run = [0]*4; s.last = [0]*4; s.line = [0]*4; s.px = [0]*4
+        s.r = [0] * 32; s.crc = [0]*4; s.poly = [0]*4; s.run = [0]*4; s.last = [0]*4; s.line = [0]*4; s.px = [0]*4; s.flat = [0]*4
         s.tx = [list(x) for x in (tx or [[], [], [], []])]
         s.o = s.oe = 0; s.low = 0
         s.sched = {}; s.recs = []; s.sigs = []; s.spinfail = 0; s.failed = []
@@ -82,9 +82,9 @@ class Golden:
             yield T, s.o, s.oe, vv
             prev = cur
 
-    def drive(s, p, v, T):
+    def drive(s, p, v, T, f):
         if p >= 24: return
-        d = s.sched.setdefault(('v' if p >= 16 else 'p', T + s.lat), {})
+        d = s.sched.setdefault(('v' if p >= 16 else 'p', T + (s.flat[f] or s.lat)), {})      # the frame's latency, or the host's
         k = p - 16 if p >= 16 else p
         d[k] = min(v, d.get(k, 3))
 
@@ -118,7 +118,7 @@ class Golden:
             s.r[s.reg(f, w >> 24 & 15)] = w & M; am = 0; delay = 0; aa = 0
         elif op == 0:
             for q in (lo & 127, lo >> 7 & 127):
-                if q >> 5 < 3: s.drive(P(q & 31), q >> 5, T)
+                if q >> 5 < 3: s.drive(P(q & 31), q >> 5, T, f)
         elif op in (1, 2, 11, 12, 13):
             p = P(lo >> 11 & 31); q = p ^ 1; ri = s.reg(f, lo >> 7 & 15); v = s.r[ri]
             msb, inv, hold, pair, nrzi, fc, fr = (lo >> b & 1 for b in (6, 5, 4, 3, 2, 1, 0))
@@ -127,8 +127,8 @@ class Golden:
                 raw = top if op == 11 else 1 - s.last[f] if op == 13 else (v >> 15 if msb else v & 1)
                 b = raw ^ inv; lvl = b
                 if nrzi: lvl = s.line[f] if b else 1 - s.line[f]; s.line[f] = lvl
-                s.drive(p, lvl, T)
-                if pair: s.drive(q, 1 - lvl, T)
+                s.drive(p, lvl, T, f)
+                if pair: s.drive(q, 1 - lvl, T, f)
                 if op == 1 and not hold: s.r[ri] = (v << 1 & M) if msb else v >> 1
                 data = raw
             else:
@@ -228,6 +228,7 @@ class Golden:
             elif fn == 5: s.px[f] = lo & 31
             elif fn == 6: me_f = lo & 3
             elif fn == 7: h.T = lo & 1
+            elif fn == 8: s.flat[f] = min(lo & 31, 16)
         elif op == 14:
             p = P(lo >> 11 & 31); ri = s.reg(f, lo >> 7 & 15); v = s.r[ri]
             msb, inp, hold, z = (lo >> b & 1 for b in (6, 5, 4, 1)); wd = 2 << (lo >> 2 & 3)
@@ -237,7 +238,7 @@ class Golden:
             else:
                 g = v if wd == 16 or not msb else v >> 16 - wd
                 for i in range(wd):
-                    if p + i < 24: s.drive(p + i, 2 if z else g >> i & 1, T)
+                    if p + i < 24: s.drive(p + i, 2 if z else g >> i & 1, T, f)
                 if not hold and not z and wd != 16: s.r[ri] = (v << wd if msb else v >> wd) & M
         elif op == 15:
             fn = lo >> 14; ri = s.reg(f, lo >> 10 & 15)

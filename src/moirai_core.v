@@ -115,6 +115,8 @@ module moirai_core #(
   reg          lastb[0:3];
   reg          line [0:3];
   reg [4:0]    pinx [0:3];
+  reg [4:0]    flat [0:3];              // a frame's own latency, 1 to 16; 0: the host's
+  reg [4:0]    xlat;                    // the latency the instruction in X is held to: it comes down the pipeline
   reg [MW-1:0] mp   [0:3];      // data memory pointer
 
   // stage D: the SRAM output belongs to this thread and pc
@@ -192,8 +194,11 @@ module moirai_core #(
 
   wire [15:0] lag16 = now - xt;
   wire [4:0]  lag   = (|lag16[15:5]) ? 5'd31 : lag16[4:0];
-  wire        late  = (lag >= cfg_lat);
-  wire [FW-1:0] slot = late ? now[FW-1:0] + 1'b1 : xt[FW-1:0] + cfg_lat[FW-1:0];
+  // The latency is the host's, unless the program has said `lat` for its frame.  Which of the two is settled a
+  // stage earlier and carried in a register beside the frame number, so that here it costs nothing: a `lat`
+  // in X is seen by the instruction that follows it into X, of its own thread or of another in that frame.
+  wire        late  = (lag >= xlat);
+  wire [FW-1:0] slot = late ? now[FW-1:0] + 1'b1 : xt[FW-1:0] + xlat[FW-1:0];
 
   // ------------------------------------------------------------- pin access
   wire [4:0] pa = (is_sh ? ir[15:11] : (op == O_BR) ? ir[13:9] : ir[4:0]) ^ pinx[xf];
@@ -568,6 +573,11 @@ module moirai_core #(
   wire [4:0] nn = (op == O_SETN) ? (ir[5] ? va[4:0] : ir[4:0]) - 5'd1 :
                   looping ? xn - 5'd1 : xn;
   wire [1:0] nf = (op == O_SYS & ir[17:14] == 4'd6) ? ir[1:0] : xf;
+  wire        lat_now = fx & (op == O_SYS) & (ir[17:14] == 4'd8);
+  wire [4:0]  lat_val = (ir[4:0] > 5'd16) ? 5'd16 : ir[4:0];
+  wire [1:0]  df      = fr[dth];
+  wire [4:0]  flat_d  = (lat_now & (xf == df)) ? lat_val : flat[df];
+  wire [4:0]  flat_n  = (lat_now & (xf == nf)) ? lat_val : flat[nf];
 
   // ------------------------------------------------------------- write-back
   // Whether an instruction takes effect, and whether its thread is put away, is known late in the cycle.
@@ -606,7 +616,7 @@ module moirai_core #(
     if (!rst_n) begin
       now <= 16'd0;
       dv <= 1'b0; dnew <= 1'b0; dth <= {TW{1'b0}}; dpc <= 9'd0; ir <= 32'd0;
-      xv <= 1'b0; xth <= {TW{1'b0}}; xpc <= 9'd0; xt <= 16'd0; xn <= 5'd0; xfl <= 1'b0; xf <= 2'd0;
+      xv <= 1'b0; xth <= {TW{1'b0}}; xpc <= 9'd0; xt <= 16'd0; xn <= 5'd0; xfl <= 1'b0; xf <= 2'd0; xlat <= 5'd1;
       pin_o <= 16'd0; pin_oe <= 16'd0; vlow <= 8'd0;
       ev_late <= 1'b0; ev_spin <= 1'b0; sig <= 4'd0; max_lag <= 5'd0;
       for (i = 0; i < HD; i = i + 1) hist[i] <= 32'd0;
@@ -614,7 +624,7 @@ module moirai_core #(
       for (i = 0; i < 32; i = i + 1) rf[i] <= 16'd0;
       for (i = 0; i < 4; i = i + 1) begin
         crc[i] <= 32'd0; poly[i] <= 32'd0; run[i] <= 3'd0;
-        lastb[i] <= 1'b0; line[i] <= 1'b0; pinx[i] <= 5'd0; mp[i] <= {MW{1'b0}};
+        lastb[i] <= 1'b0; line[i] <= 1'b0; pinx[i] <= 5'd0; flat[i] <= 5'd0; mp[i] <= {MW{1'b0}};
       end
       for (i = 0; i < NT; i = i + 1) begin
         st[i] <= S_FREE; pc[i] <= 9'd0; tm[i] <= 16'd0; cnt[i] <= 5'd0; tf[i] <= 1'b0;
@@ -703,6 +713,7 @@ module moirai_core #(
           4'd3: poly[xf][15:0]  <= va;
           4'd4: begin run[xf] <= 3'd0; line[xf] <= ir[0]; end
           4'd5: pinx[xf] <= ir[4:0];
+          4'd8: flat[xf] <= lat_val;
           default: ;
         endcase
         if (is_seek)           mp[xf] <= va[MW-1:0];
@@ -749,8 +760,10 @@ module moirai_core #(
       end
       if (go & dnew) begin
         xt <= tm[dth]; xn <= cnt[dth]; xfl <= tf[dth]; xf <= fr[dth];
+        xlat <= (flat_d != 5'd0) ? flat_d : cfg_lat;
       end else if (fx) begin
         xn <= nn; xfl <= nfl; xf <= nf;
+        xlat <= (flat_n != 5'd0) ? flat_n : cfg_lat;
         if (step_ok) xt <= nt;
       end
 
@@ -759,6 +772,7 @@ module moirai_core #(
         for (i = 0; i < NT; i = i + 1) st[i] <= S_FREE;
         for (i = 0; i < FD; i = i + 1) fut[i] <= 48'd0;
         pin_oe <= 16'd0; pin_o[15:8] <= 8'd0; vlow <= 8'd0;
+        for (i = 0; i < 4; i = i + 1) flat[i] <= 5'd0;      // the next program starts with the host's latency
       end
     end
   end
