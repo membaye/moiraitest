@@ -1,0 +1,46 @@
+name: lec
+# Is the netlist of a layout the same machine as the RTL?  (formal/lec.py, docs/VERIFICATION.md)
+# Takes the netlist from the artifacts of a finished gds run and proves it against the RTL of this commit,
+# register by register.  The run is the one given when the workflow is started by hand, or the one named
+# in formal/lec.run, or the newest green gds run on main.  A push to the scratch branch also starts it.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: id of the gds run whose netlist is to be proved
+        required: false
+  push:
+    branches: [peek]
+jobs:
+  lec:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PDK: e73adb4045731ddec21634146d536380057f6a26
+    steps:
+      - uses: actions/checkout@v7
+      - name: The netlist of the layout
+        run: |
+          run="${{ inputs.run }}"
+          [ -n "$run" ] || run=$(cat formal/lec.run 2>/dev/null || true)
+          [ -n "$run" ] || run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow gds --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId')
+          echo "gds run $run: $(gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha,headBranch -q '.headBranch + " " + .headSha')"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n GDS_logs -D art
+          nl=$(find art -path '*final/nl/*.nl.v' | head -1); ls -la "$nl"
+          cp "$nl" netlist.v
+      - name: The cells' library, from the PDK at the commit the layout used
+        run: curl -sSfL -o cells.lib "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/$PDK/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib"
+      - uses: YosysHQ/setup-oss-cad-suite@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Netlist against RTL
+        run: set -o pipefail; python3 formal/lec.py netlist.v cells.lib lec_work 24 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: What the proof left
+        if: always()
+        run: |
+          ls lec_work | head -40
+          grep -h "ERROR" lec_work/*.log | head -5 || true
+          grep -h -B1 "failed\." lec_work/equiv.*.log | grep "Trying" | head -40 || true

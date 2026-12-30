@@ -15,6 +15,12 @@ module tb ();
   end
 `endif
 
+`ifdef SDF_FILE
+  // Gate level with the layout's delays: every cell gets its own from the flow's SDF file, with the wires'
+  // delays moved into the cells (sdf_fold.py; the Makefile's SDF=).
+  initial $sdf_annotate(`SDF_FILE, user_project);
+`endif
+
   // Wire up the inputs and outputs:
   reg clk;
   reg rst_n;

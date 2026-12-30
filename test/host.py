@@ -12,8 +12,15 @@ def bits(sig):
     of a memory read, when the port has already fetched the next, not yet written, word."""
     return int(str(sig.value).replace('x', '0').replace('X', '0').replace('z', '0').replace('Z', '0'), 2)
 
+# The tests drive the pins and read them on the clock's falling edge.  At zero delay it does not matter where in
+# the cycle that edge is.  With the layout's delays it does: MOIRAI_CLK_HIGH (picoseconds) puts it that long after
+# the rising edge, where the outputs have settled (the timing analysis requires them 13.3 ns after the edge) and
+# the inputs still have the rest of the cycle.
+HIGH = int(os.environ['MOIRAI_CLK_HIGH']) if os.environ.get('MOIRAI_CLK_HIGH') else None
+
 class Chip:
     """ui[7]=CSn ui[6]=MOSI ui[5]=SCK uo[7]=MISO.  Protocol pins: uio[7:0], ui[4:0] = pins 8-12, uo[5:0] = pins 8-13."""
+    ck = None                                    # the one clock of a run with MOIRAI_CLK_HIGH
     def __init__(s, dut):
         s.d = dut; s.ui = 0x80 | 0x1f; s.ext = 0xff; s.exten = 0x00; s.busy = False; s.hooks = []
         s.tape = None                            # a list here records every cycle: bit k is pin k (0-7 the pads, 8-13 the outputs)
@@ -24,7 +31,8 @@ class Chip:
     async def start(s, lat=10, od=0):
         d = s.d; d.ena.value = 1; d.ui_in.value = s.ui; d.uio_in.value = 0xff; d.rst_n.value = 0
         import cocotb
-        cocotb.start_soon(Clock(d.clk, 16666, 'ps').start())
+        if HIGH is None: cocotb.start_soon(Clock(d.clk, 16666, 'ps').start())
+        elif Chip.ck is None or Chip.ck.done(): Chip.ck = Clock(d.clk, 16666, 'ps', period_high=HIGH).start()
         await ClockCycles(d.clk, 5); await FallingEdge(d.clk); d.rst_n.value = 1; await ClockCycles(d.clk, 3)
         cocotb.start_soon(s._pads())
         await s.wr(1, [lat]); await s.wr(2, [od]); s.lat = lat
