@@ -177,7 +177,7 @@ Every model the tests compare the chip with was written here, from the same read
 
 ## What is not verified
 
-- Gate-level tests run at zero delay: timing is checked by static analysis only. The 14-thread layout meets 60 MHz at all three corners, at the slow one by 1.3 ns (docs/LAYOUT.md).
+- Gate-level tests run at zero delay: timing is checked by static analysis only. The 14-thread layout meets 60 MHz at all three corners, at the slow one by 2.2 ns (docs/LAYOUT.md).
 - Nothing has run on an FPGA or against real parts.
 - The proofs in [formal/](../formal/README.md) do not cover: that picks and pipeline together give the model's schedule from end to end, which is the lockstep test's job; the two synchronising flip-flops on every input and the wiring between the proved blocks; the SRAM macro itself.
 - Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), and the compiler's checker measures it for a given run (section 7), but nothing proves a program free of it for every input, and the hand-written programs are checked only by the late flag in their tests.

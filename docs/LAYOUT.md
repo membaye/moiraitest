@@ -2,11 +2,11 @@
 
 Nothing here is a result on silicon. The layout that is submitted is the
 14-thread build: it passes the layout flow, the Tiny Tapeout precheck and the
-gate-level tests in CI, and runs at 106.1 MHz at the typical corner, 65.3 MHz
-at the slow one and 153.3 MHz at the fast one (28 December, the first section
-below). One layout is one draw: of its ten neighbours five came out between 65.3
-and 72.6 MHz at the slow corner, one at 58.5, one did not route and three did
-not finish in the time a job has (the first table below).
+gate-level tests in CI, and runs at 111.3 MHz at the typical corner, 69.3 MHz
+at the slow one and 166.2 MHz at the fast one (30 December, the first section
+below). One layout is one draw, and this one was chosen among eleven: of its own
+ten neighbours eight finished, all of them above 60 MHz at the slow corner (61.3
+to 68.7 with 14 threads), and two did not finish in the time a job has.
 This page records what each layout run measured, what was changed because of
 it, and how to run the next experiment. The newest runs are first.
 
@@ -23,6 +23,26 @@ it, and how to run the next experiment. The newest runs are first.
 | the first two (`rev2a`) | 63.3 (the job ran out of its six hours after the layout was written) | 60.0 (one endpoint short) | not finished | 71.3 | not finished | **69.3** | 68.7 | not finished | 66.7 | 69.4 | 71.0 |
 
 ("Not finished": still in timing repair or routing when the 330 minutes of a job ran out.) With all four changes the layout loses about 10 MHz and half the runs do not finish; with the first two it is where it was. Neither of the other two changes lies on the path that fails (instruction register to the threads' program counters), so the cost is not understood, and they stay on `rev2` until each has had a layout of its own. For `rev2a` the base is now `rc25` (wire capacitance assumed 25 % above the PDK's, not 35 %): 111.3 / 69.3 / 166.2 MHz, +2.162 ns at the slow corner, hold +0.156 ns at the fast one, 38,572 cells, 597,758 um2, in 3 h 40 min. It is the best of the ten that also keeps 0.15 ns of hold at the fast corner (`hold10` is 2 MHz faster with +0.092). That is a choice among draws, and is said as one.
+
+**The layout that is submitted (30 December)** is that one, run again as the base on its own commit: 111.3 / 69.3 / 166.2 MHz to the digit, 38,572 cells, 597,758 um2 (58.1 % of the area outside the memories), 3,649 hold buffers, no routing violations, precheck passed, all 33 tests passed on its netlist; the power grid as described below (nothing unconnected, the same 34 boxes over the macro's blockage). Its neighbours:
+
+| variant | clock MHz typ / slow / fast | slack at the slow corner | hold at the fast corner | cells, um2 |
+|---|---|---|---|---|
+| base | 111.3 / 69.3 / 166.2 | +2.162 | +0.156 | 38,572, 597,758 |
+| `m75` (7 and 5 ns asked of repair, not 8 and 6) | 98.5 / 61.3 / 149.1 | +0.283 | +0.164 | 37,896, 582,718 |
+| `m97` (9 and 7 ns) | not finished: still in timing repair when the job's 330 minutes ran out | | | |
+| `hold10` (hold repair aiming at 0.10 and 0.05 ns) | 109.0 / 68.0 / 166.7 | +1.903 | +0.086 | 37,356, 578,015 |
+| `hold20` (0.20 and 0.15 ns) | 105.6 / 65.1 / 160.7 | +1.229 | +0.214 | 39,024, 605,338 |
+| `rc35` (wire capacitance assumed 35 % above the PDK's: the base until now) | not finished here; as the base of this chip it gave 101.1 / 63.3 / 150.2 after six hours | | | |
+| `rc45` (45 %) | 110.9 / 68.7 / 167.1 | +2.051 | +0.158 | 38,711, 600,966 |
+| `d56` (placement density 56, not 58) | 103.8 / 65.0 / 154.1 | +1.216 | +0.143 | 38,611, 596,323 |
+| `d60` (density 60) | 101.5 / 62.7 / 154.6 | +0.649 | +0.081 | 38,599, 596,600 |
+| `t13` (13 threads) | 102.6 / 63.6 / 155.6 | +0.887 | +0.150 | 38,092, 586,824 |
+| `t12` (12 threads) | 102.6 / 64.5 / 153.2 | +1.092 | +0.162 | 37,982, 583,252 |
+
+Eight of ten finished and every one of the eight meets 60 MHz at the slow corner; the base is the best of them. (Fewer threads did not help this time: the two smaller builds are slower than the base, which says how much of a layout is drawn.)
+
+**The other two changes, each alone, on this base** (branches `rev2a-b` and `rev2a-dq`, 30 December): the timed wait compared with the whole lag, and a frame's latency decided a stage early and carried down the pipeline in a register so that it adds nothing to stage X. Neither layout finished in the six hours a job has (the base takes 3 h 40 min): one was still in detailed routing, the other had not reported timing. A small change in the kernel is enough to tip this design from a layout that closes into one that does not finish in the time there is, so both stay out, and the README lists what they would have cured as limits.
 
 **The power grid of the finished layout** (29 December; the layout on `main`). The flow's own check of the power grid runs before the step that extends the stripes over the two memories, so it reports the memories as unconnected and its result is set aside (`ERROR_ON_PDN_VIOLATIONS` 0, `RUN_IRDROP_REPORT` false). The `gds` workflow now asks OpenROAD the same question of the finished layout (`flow/power_grid.tcl`, step "Power grid"):
 

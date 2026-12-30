@@ -63,7 +63,7 @@
 
   "//": "======== Build size ========",
   "//": "The thread count is a build option of the RTL (MOIRAI_NT, 9 to 16) and its default, 14, is what",
-  "//": "is laid out: the largest build that meets the 60 MHz clock at all three corners (65.3 MHz at",
+  "//": "is laid out: the largest build that meets the 60 MHz clock at all three corners (69.3 MHz at",
   "//": "1.08 V and 125 C with the settings below; 16 threads reached 59.8 MHz there at best). The",
   "//": "16-thread build passed every check with the settings of 27 December (the area recipe, 6 and",
   "//": "4 ns asked of repair) and is a define away, [\"MOIRAI_NT=16\"] here, but with the settings",

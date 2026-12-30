@@ -318,8 +318,8 @@ gets.
 
 Synthesis (Yosys, with ABC run from `src/synth_d4n.abc`) turns the RTL into
 cells of IHP's `sg13cmos5l` standard-cell library. The flow's own netlist of
-the 14-thread build has 29,604 cells and about 304,000 transistors before
-layout, and 39,865 cells once it has added buffers and a clock tree. The
+the 14-thread build has 28,447 cells and about 301,000 transistors before
+layout, and 38,572 cells once it has added buffers and a clock tree. The
 commonest:
 
 | cell | count | transistors each | |
@@ -461,13 +461,13 @@ transistors and far more than five times the area.
 
 The chip is 1,724 x 711 um, eight by four Tiny Tapeout tiles. The two
 memories sit side by side on the bottom edge, pins upward, and the logic
-fills the rest: 39,865 cells after the flow has added its buffers, 58 % of
+fills the rest: 38,572 cells after the flow has added its buffers, 58 % of
 the area outside the memories. Signals have three metal layers, of which one
 runs horizontally, and that one layer is what limited the design until the
 memories were moved (LAYOUT.md has the story of every run).
 
-On the routed layout with extracted wires the clock can run at 106.1 MHz at
-the typical corner (1.2 V, 25 C) and 65.3 MHz at the slow one (1.08 V,
+On the routed layout with extracted wires the clock can run at 111.3 MHz at
+the typical corner (1.2 V, 25 C) and 69.3 MHz at the slow one (1.08 V,
 125 C); the board's clock is 60 MHz. The slowest paths are in X: from the
 threads' states and the instruction register, through the decision whether
 the thread runs on, to the working copy of the thread in X and to the
