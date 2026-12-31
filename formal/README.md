@@ -152,12 +152,28 @@ meant to alter the circuit and not the machine, such as the write-back of 28 Dec
 ([docs/VERIFICATION.md](../docs/VERIFICATION.md)). It assumes the lemma of `kin14` and `kin16`, that the
 thread in stage X is ready.
 
+## Is the netlist that machine
+
+    python3 formal/lec.py <netlist.v> <cells.lib> [work directory] [faults]     # needs yosys and yosys-abc
+
+asks the same of the layout: is the netlist the layout flow wrote the machine the RTL describes? The RTL and
+the netlist are put side by side with the same inputs, and ABC's signal correspondence (`scorr`) proves by
+induction that no output of the chip and no pin of the two memories can ever differ, starting from every
+flip-flop at 0; Yosys proves for each of the two alone that one clock with reset low leaves it in a state that
+does not depend on the state before, which ties that start to a real reset. Nothing is paired by name: which
+flip-flop is which register, which registers synthesis removed and which it built upside down, ABC has to find
+or the proof fails. The header of the script says what is taken for granted (the memory macro, one clock, x
+read as 0), and [docs/VERIFICATION.md](../docs/VERIFICATION.md) has the numbers: 192,838 AND gates and 8,254
+flip-flops for the pair, 210 rounds, 39 minutes, and 24 planted faults of 24 found. CI runs it on the netlist of
+every layout (job `lec` of the `gds` workflow).
+
 ## What is not proved
 
 - **The pads and the glue.** The two synchronising flip-flops on every input, the reset synchroniser and
-  the wiring between the proved blocks (`src/project.v`, `src/moirai_sys.v`) are covered by simulation only.
-  So is the SRAM itself, which is a macro.
+  the wiring between the proved blocks (`src/project.v`, `src/moirai_sys.v`) are covered by simulation only,
+  as far as what they are meant to do goes; that the netlist has them as the RTL does is part of the proof
+  above. The SRAM itself is a macro and is in no proof.
 - That whole visits of threads happen in the model's order from end to end. `order` proves each pick and
   `pipe` that the pipeline hands every thread its own state; that the two add up to the model's schedule is
   the lockstep test's job.
-- Anything about timing or the layout.
+- Anything about timing, or about the layout below its netlist.
