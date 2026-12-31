@@ -143,7 +143,42 @@ This is a check, and it is also a debugger: after a replay the model holds every
 
 ## 5. The same tests on gates
 
-The protocol tests run unchanged on the netlist of the layout itself, with its buffers, clock tree and hold cells, IHP's cell models and IHP's SRAM model (`make GATES=yes` in `test/`). CI does this after every layout (the `gl_test` job of the `gds` workflow), and `main` moves only when it has passed: on 29 December all 33 tests passed on the netlist of the layout on `main`, the full-speed USB device and the keyboard among them. The delays are zero: this checks that the netlist is the design, not that it is fast enough, which is the timing analysis's business (docs/LAYOUT.md). A run with the extracted delays annotated has not been done. (History: on 26 December 17 tests passed on a netlist from `syn/synth.sh` at 16 and at 12 threads, before CI ran them.)
+The protocol tests run unchanged on the netlist of the layout itself, with its buffers, clock tree and hold cells, IHP's cell models and IHP's SRAM model (`make GATES=yes` in `test/`). CI does this after every layout (the `gl_test` job of the `gds` workflow), and `main` moves only when it has passed: on 29 December all 33 tests passed on the netlist of the layout on `main`, the full-speed USB device and the keyboard among them. The delays are zero: this checks that the netlist is the design, not that it is fast enough, which is the timing analysis's business (docs/LAYOUT.md). The two subsections below go further: a proof that the netlist is the RTL, and the same tests with the layout's delays. (History: on 26 December 17 tests passed on a netlist from `syn/synth.sh` at 16 and at 12 threads, before CI ran them.)
+
+### The netlist proved to be the RTL
+
+Tests on the netlist show that it does what the RTL does on the runs that were tried. `formal/lec.py` asks the other question, the one `formal/same.sh` asks of two versions of the kernel: is the layout's netlist the same machine as the RTL, for every input and for ever? It takes the netlist the layout flow wrote (LEC_CELLS cells with logic once fill, taps and antenna diodes are left out, LEC_FLOPS of them flip-flops) and the PDK's liberty file, from which Yosys learns what each cell does, so the cells' simulation models are not part of it.
+
+- **Side by side.** The RTL as it stands in `src/` and the netlist get the same inputs in every cycle, reset among them, and one output is added: "some output of the two differs". The outputs are the chip's 24 and the 330 pins of the two memories. Both start with every flip-flop at 0. As a circuit that is LEC_ANDS AND gates and LEC_LATCHES flip-flops.
+- **That output never rises.** ABC's signal correspondence looks for nets of the two machines that are equal, opposite or constant in every state the pair can reach, and proves all of them together by induction: if they hold in one cycle they hold in the next, for every input. Nobody tells it which flip-flop of the netlist is which register of the RTL. It has to find for itself that synthesis turned 106 register bits into constants and 103 into copies of others, that four registers which reset to 1 were built as flip-flops that hold the opposite, and that a thread number is never 14 or 15, where the RTL reads the fifteenth of fourteen threads and the netlist is free to do anything. After LEC_ROUNDS rounds and LEC_SAT proofs by SAT nothing is left of the double machine, and its output is the constant 0.
+- **Reset leads to that start.** A chip does not power up with every flip-flop at 0. For each machine alone Yosys proves that one clock with reset low leaves all its flip-flops in a state that does not depend on the state before (two copies, any two states, same inputs: after that clock they agree in every flip-flop). So the state after a reset is the one the proof's start reaches by one clock under reset, and the proof covers everything after it. The same question without the reset must fail, and does.
+
+Together: from the first clock with reset low, at every clock and for every input, the netlist puts on the chip's outputs and on the memories' pins what the RTL puts there.
+
+What it leans on: the memories are a box in both machines, with a free output that is the same for both, so that the same macro with the same pins gives the same data is taken for granted; an x in the RTL is read as 0, and the proof passing says the netlist agrees with that reading wherever the chip can get to; and the proof knows one clock and no clock tree, so each flip-flop's clock pin is followed back through the netlist: all LEC_FLOPS arrive at `clk` through buffers only.
+
+**Would it notice?** 24 cells of the netlist, taken at random, each get an inverter on their output in turn: the proof failed for all 24, within a minute each. A cell of the clock tree inverted is found by the clock check. A first version of the reset proof compared nothing, because the flip-flops' nets had no names it could select; it passed, and it went on passing without the reset, which is how it was caught.
+
+(The way there. The first version paired the two designs' nets by name, as `same.sh` does, and had Yosys prove each of 4,723 pairs by SAT. It needed to be told the constants, the copies, the four upside-down flip-flops and the thread numbers, each of which it then proved. It worked, and a register bit of the kernel's execute stage took 25 to 50 seconds, with hundreds of them: three and a half hours on four processors without finishing. A SAT solver that is handed two unlike circuits and no inner points where they agree has to do the whole comparison at once; finding such points is what signal correspondence is for.)
+
+CI runs this after every layout, on the netlist of that very run (job `lec` of the `gds` workflow), and `main` moves only when it has passed. Its result is a line in the job's log:
+
+    LEC_LINE
+
+Not covered: time (the timing analysis, and the run below), the inside of the memory macro, and whether the layout's polygons are this netlist (the flow's LVS).
+
+### The same tests with the layout's delays
+
+At zero delay the netlist is a copy of the RTL that happens to be made of gates: a path that is too slow, a wrong timing constraint, or a clock that arrives late at one flip-flop cannot show. So the tests run a third time, on the same netlist with the delays the layout flow extracted. Its timing analysis writes a file for each corner with the delay of every cell and of every branch of every wire (38,380 cells, 143,809 paths through them, 92,468 wire branches), and the simulation takes its delays from that file (`make GATES=yes SDF=...` in `test/`; job `gl_sdf` of the `gds` workflow, in five parts for each corner). Two corners: the slow one (1.08 V, 125 C), where a signal that arrives too late is the danger, and the fast one (1.32 V, -40 C), where one that arrives too early is.
+
+What it took, all of it in `test/`:
+
+- **The wires' delays are moved into the cells** (`sdf_fold.py`). Icarus Verilog can read a delay for every branch of every wire, and with 92,468 of them it did not get through the first clock cycles in half an hour. So each wire's delay is added to the cell that drives it: the longest branch for the slow corner, the shortest for the fast one, which is the worse figure for the question each corner is there to ask. What is lost is the difference between the branches of one wire; on a clock net the largest is 0.03 ns.
+- **The memory macro**'s model has its timing in a form the simulator cannot read. Its clock-to-output delay is taken from the same file (6.8 ns at the slow corner, the longest of the 64 output bits with their wires) and applied by a wrapper around IHP's behavioural core (`sram_sdf.v`).
+- **The tests drive and read the pins on the clock's falling edge.** At zero delay it does not matter where in the cycle that is. Here it is put 13.4 ns after the rising edge: the timing analysis requires every output to be settled 13.3 ns after it, and an input then has the rest of the cycle. The testbench prints how late an output really moved: SDF_LATE_SLOW ns at the slow corner, SDF_LATE_FAST ns at the fast one.
+- The cells' own setup and hold checks do not run (the simulator has none). What this shows is whether the chip, with every delay in place, still passes its tests, not by what margin; the margins are the timing analysis's ([LAYOUT.md](LAYOUT.md)).
+
+SDF_RESULT
 
 ## 6. Static checks
 
@@ -201,9 +236,10 @@ Every model the tests compare the chip with was written here, from the same read
 ## What is not verified
 
 - The files for the board have not run on a board. The SDK calls and the behaviour of the RP2's pins are taken from source and documentation.
-- No voltage drop has been computed, and the layout's netlist has not been proved equivalent to the RTL by a tool: it is exercised by the 35 tests.
+- No voltage drop has been computed: OpenROAD will not compute one while its connectivity check complains of the stripes over the memories (docs/LAYOUT.md), so what there is is the connectivity of every power shape and the flow's estimate of the power (21 mW at 60 MHz, typical corner).
 
-- Gate-level tests run at zero delay: timing is checked by static analysis only. The 14-thread layout meets 60 MHz at all three corners, at the slow one by 2.2 ns (docs/LAYOUT.md).
+- The gate-level run with delays (section 5) has no setup and hold checks inside the cells, takes the memory's timing as one clock-to-output delay, and gives every branch of a wire the delay of its worst branch. It shows that the laid-out chip passes its tests at 60 MHz at the slow and at the fast corner; by how much is the static analysis's to say: at the slow corner by 2.2 ns (docs/LAYOUT.md).
+- The proof that the netlist is the RTL (section 5) stops at the memory macro's pins and at the netlist: that the macro does what its model does, and that the layout's polygons are the netlist, are IHP's and the flow's LVS's business.
 - Nothing has run on an FPGA or against real parts.
 - The proofs in [formal/](../formal/README.md) do not cover: that picks and pipeline together give the model's schedule from end to end, which is the lockstep test's job; the two synchronising flip-flops on every input and the wiring between the proved blocks; the SRAM macro itself.
 - Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), and the compiler's checker measures it for a given run (section 7), but nothing proves a program free of it for every input, and the hand-written programs are checked only by the late flag in their tests.
