@@ -1,0 +1,35 @@
+name: scratch
+# Trial: the voltage-drop step on the existing layout.  Scratch branch only.
+on:
+  push:
+    branches: [peek]
+jobs:
+  irdrop:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PDK_COMMIT: e73adb4045731ddec21634146d536380057f6a26
+    steps:
+      - uses: actions/checkout@v7
+      - name: The layout's files and the PDK
+        run: |
+          gh run download 52722181227 -R "$GITHUB_REPOSITORY" -n GDS_logs -D art
+          mv art/runs runs
+          pip install -q ciel
+          ciel enable --pdk-family ihp-sg13 $PDK_COMMIT > ciel.log 2>&1 || { tail -20 ciel.log; exit 1; }
+          docker pull -q ghcr.io/librelane/librelane:3.1.0
+      - name: Voltage drop
+        run: |
+          odb=$(ls runs/wokwi/final/odb/*.odb 2>/dev/null | head -1); sdc=$(ls runs/wokwi/final/sdc/*.sdc 2>/dev/null | head -1); spef=$(ls runs/wokwi/final/spef/nom/*.spef 2>/dev/null | head -1)
+          img=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -m1 librelane || true)
+          std=$(find "$HOME/.ciel" "${PDK_ROOT:-/nonexistent}" -name 'sg13cmos5l_stdcell_typ_1p20V_25C.lib' 2>/dev/null | head -1)
+          ram=$(find "$HOME/.ciel" "${PDK_ROOT:-/nonexistent}" -name 'RM_IHPSG13_1P_512x32_c2_bm_bist_typ_1p20V_25C.lib' 2>/dev/null | head -1)
+          if [ -z "$odb" ] || [ -z "$sdc" ] || [ -z "$spef" ] || [ -z "$img" ] || [ -z "$std" ] || [ -z "$ram" ]; then echo "VOLTAGE DROP: not computed (database '$odb', constraints '$sdc', parasitics '$spef', image '$img', libraries '$std' '$ram')"; exit 0; fi
+          mkdir -p irdrop_libs && cp "$std" "$ram" irdrop_libs/
+          docker run --rm -v "$PWD":/work -w /work -e ODB="$odb" -e SDC="$sdc" -e SPEF="$spef" -e LIBS="irdrop_libs/$(basename "$std") irdrop_libs/$(basename "$ram")" "$img" \
+            sh -c 'openroad -exit -no_splash flow/irdrop.tcl' > irdrop.log 2>&1 || true
+          grep "VOLTAGE DROP\|Total power\|Supply voltage\|Average IR drop\|Worstcase IR drop\|Percentage drop\|PSM-00[0-9]*\] [A-Z]\|Error\|ERROR" irdrop.log | grep -v "PSM-0038\|PSM-0039\|PSM-0043" | head -60 || tail -20 irdrop.log
+          (echo '### Voltage drop of the finished layout'; echo '```'; grep "VOLTAGE DROP\|Worstcase IR drop\|Percentage drop" irdrop.log || tail -5 irdrop.log; echo '```') >> "$GITHUB_STEP_SUMMARY"
