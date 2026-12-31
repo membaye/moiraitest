@@ -174,11 +174,11 @@ At zero delay the netlist is a copy of the RTL that happens to be made of gates:
 What it took, all of it in `test/`:
 
 - **The wires' delays are moved into the cells** (`sdf_fold.py`). Icarus Verilog can read a delay for every branch of every wire, and with 92,468 of them it did not get through the first clock cycles in half an hour. So each wire's delay is added to the cell that drives it: the longest branch for the slow corner, the shortest for the fast one, which is the worse figure for the question each corner is there to ask. What is lost is the difference between the branches of one wire; on a clock net the largest is 0.03 ns.
-- **The memory macro**'s model has its timing in a form the simulator cannot read. Its clock-to-output delay is taken from the same file (6.8 ns at the slow corner, the longest of the 64 output bits with their wires) and applied by a wrapper around IHP's behavioural core (`sram_sdf.v`).
-- **The tests drive and read the pins on the clock's falling edge.** At zero delay it does not matter where in the cycle that is. Here it is put 13.4 ns after the rising edge: the timing analysis requires every output to be settled 13.3 ns after it, and an input then has the rest of the cycle. The testbench prints how late an output really moved: SDF_LATE_SLOW ns at the slow corner, SDF_LATE_FAST ns at the fast one.
+- **The memory macro**'s model has its timing in a form the simulator cannot read. Its clock-to-output delay is taken from the same file (7.0 ns at the slow corner, the longest of the 64 output bits with their wires; 2.3 ns at the fast one, the shortest) and applied by a wrapper around IHP's behavioural core (`sram_sdf.v`).
+- **The tests drive and read the pins on the clock's falling edge.** At zero delay it does not matter where in the cycle that is. Here it is put 13.4 ns after the rising edge: the timing analysis requires every output to be settled 13.3 ns after it, and an input then has the rest of the cycle. The testbench prints how late an output really moved: 2.67 ns at the slow corner and 1.13 ns at the fast one, the same in every test, since every output leaves from a flip-flop.
 - The cells' own setup and hold checks do not run (the simulator has none). What this shows is whether the chip, with every delay in place, still passes its tests, not by what margin; the margins are the timing analysis's ([LAYOUT.md](LAYOUT.md)).
 
-SDF_RESULT
+Result (31 December, on the layout that is on `main`): **at each of the two corners all 35 tests pass**, 5.6 million clock cycles of the chip at 60 MHz, and sigrok's decoders agree on all 36 of their programs. The delay file leaves the simulator nothing to complain of, and a run takes about twice as long as at zero delay. CI does this after every layout on the branches a submission is built from, and `main` moves only when it has passed.
 
 ## 6. Static checks
 
