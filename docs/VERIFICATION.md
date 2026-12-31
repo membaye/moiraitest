@@ -220,6 +220,46 @@ On 28 December the kernel's write-back was rebuilt for speed ([LAYOUT.md](LAYOUT
 
 The check was tried on five wrong kernels first. Four were reported, in the registers the change touched; the fifth differed from the right one only in a term that is always false, and passed, as it should.
 
+## 9. Can a program be late? Every input, not the ones a test tried
+
+Everything above leaves one question to the tests: does a given program keep the late flag down? The kernel's
+proofs say the flag is honest, lockstep says the chip is the model while it is down, and a protocol test says it
+stayed down for the bytes that test sent. `formal/late/` answers the question for every input, for three
+programs so far ([formal/README.md](../formal/README.md), "Can a program be late", has the method and what it
+assumes):
+
+- **The kernel's own RTL is searched.** Yosys makes `src/moirai_core.v` a graph of 63,000 gates; it is simulated
+  in three values, with everything that decides timing known and all data unknown, from reset through every
+  state the machine can reach. In each of them the late flag must be known to be down. Whatever comes out
+  unknown and decides timing (a branch on data, a host byte that is there or not, an edge on a pin with no rule)
+  is decided both ways.
+- **Why it ends.** Three facts about one step of the kernel, each proved by ABC as an equivalence of two copies
+  of the circuit: the kernel uses only differences of times, so every state is shifted back to time zero; what
+  the search forgets cannot matter; a sleeping thread's time matters only in the cycle it arrives, so a long
+  delay stands for every longer one. Each proof is repeated without its condition and must fail.
+- **What it found.**
+
+  | Program | Outside | Never late at latency | Latest pin write | States, time |
+  |---|---|---|---|---|
+  | `fw/spi_target.s` | any SCK of 4 cycles or more to the bit (15 MHz), any duty cycle; chip select 12 cycles before, after and wide; MOSI free | 6 | lag 5 | 130,857, 45 s |
+  | `fw/uart.s`, both directions | 52 cycles to the bit or more; RX free; host free | 15 | lag 14 | 592,867, 154 s |
+  | the same | every bit time of 17 cycles or more; loop counters unknown | 15 | lag 14 | 143,245, 59 s |
+  | `fw/spi.s`, the controller | 15 cycles to the half bit; MISO free; host free | 11 | lag 10 | 2,627, 1 s |
+
+  One step past each of those the search has to find lateness, and does: the SPI target at 3 cycles to the bit
+  (56 cycles from reset), with chip select timing of 6 (20), at latency 5 (64); the UART at latency 14 (66); the
+  SPI controller at latency 10 (266).
+- **The UART at 15 was news.** Two of its tests run it at latency 10. The case that needs 15 is a stop bit read
+  low while a start bit of the transmitter is due: the receiver's error path, then two waits that are already
+  satisfied, each costing a new pick that the receiver wins. The transmitter's start bit is issued 14 cycles
+  after its time. The tests never had that coincidence; the search has every coincidence.
+- **Held against Icarus Verilog.** For every proved case, 60,000 cycles of random runs: the graph's state is the
+  RTL's in every bit of every register in every cycle, and every state of the RTL lies inside one the search
+  visited. An environment proves nothing if it is stricter than it reads (one was), so each has outputs for the
+  tightest things it claims to allow, and the search must have seen them all.
+
+Times are on two cores; CI runs the lemmas and the cases on every push (workflow `late`).
+
 ## Decoders written by others
 
 Every model the tests compare the chip with was written here, from the same reading of a protocol's rules as the program under test. A misreading would sit in both. sigrok's protocol decoders (libsigrokdecode, made for logic analysers) are independent of all of it. `tools/sigrok.py` hands them the levels of the pins, one sample per clock cycle, and the test compares what they report with what was sent. On 28 December this was done for the full-speed USB device (sigrok's `usb_signalling`, `usb_packet` and `usb_request` report the nine control transfers of an enumeration with every descriptor byte) and for thirty-six more entries in `decoded_by_sigrok` ([PROTOCOLS.md](PROTOCOLS.md)): 44 of the 47 protocols in all. Where a protocol carries a CRC, a parity or a checksum, the decoder works it out for itself: the CRC-32 of USB Power Delivery, FlexRay's header and frame CRCs, Modbus's CRC-16, the checksums of Qi, Maple, LIN and the DHT22. It paid at once: the LIN program and the LIN decoder written here shared a wrong rule for the checksum of diagnostic frames, and sigrok's decoder did not; and the Qi program left its last bit unfinished, which only a receiver could notice. Eight older tests (SPI, I2C, the EEPROM emulator, 1-Wire, CAN, SWD, JTAG, low-speed USB) record their pins and show them to sigrok too. Three protocols have only the models written here: 10BASE-T and DShot, for which sigrok has no decoder, and PS/2, whose decoder counts the host holding the clock low as a bit. In CI the `test` workflow installs sigrok-cli and requires it; elsewhere a test says that it is missing and goes on.
@@ -242,5 +282,5 @@ Every model the tests compare the chip with was written here, from the same read
 - The proof that the netlist is the RTL (section 5) stops at the memory macro's pins and at the netlist: that the macro does what its model does, and that the layout's polygons are the netlist, are IHP's and the flow's LVS's business.
 - Nothing has run on an FPGA or against real parts.
 - The proofs in [formal/](../formal/README.md) do not cover: that picks and pipeline together give the model's schedule from end to end, which is the lockstep test's job; the two synchronising flip-flops on every input and the wiring between the proved blocks; the SRAM macro itself.
-- Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), and the compiler's checker measures it for a given run (section 7), but nothing proves a program free of it for every input, and the hand-written programs are checked only by the late flag in their tests.
+- Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), and the compiler's checker measures it for a given run (section 7). Three hand-written programs are proved free of it for every input, each alone (section 9): the SPI target, the UART and the SPI controller. For the other programs, and for programs together, there is only the late flag in their tests. The proofs of section 9 take the trace memory as a port that accepts a thread's record within eight cycles, which is seven other records in front of it; they start from reset; and they are a search over 128-bit hashes of states.
 - The host port is tested at one SCK rate and phase. Its proof lets chip select, clock and data do anything in any cycle, but takes them as the two synchronising flip-flops hand them on: it says nothing about a clock too fast for those to follow (SCK above an eighth of the chip's clock).

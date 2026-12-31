@@ -1,0 +1,55 @@
+name: late
+
+# Can a program ever be late?  For the programs listed in formal/late/cases.py, with what stands around each:
+# the kernel's RTL is searched, in three-valued simulation, through every state it can reach, and the late
+# flag is down in all of them.  The cases that are expected to be late show that the search finds lateness.
+# The three facts about the kernel that the search rests on are proved by ABC, for each environment's graph.
+# (formal/README.md, "Can a program be late")
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  lemmas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [free, spi_target]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: YosysHQ/setup-oss-cad-suite@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: numpy
+        run: sudo apt-get update && sudo apt-get install -y python3-numpy
+      - name: One step of the kernel, from any state
+        run: |
+          set -o pipefail
+          echo "### the kernel in the environment \`${{ matrix.env }}\`" >> "$GITHUB_STEP_SUMMARY"
+          /usr/bin/python3 formal/late/late.py --lemmas ${{ matrix.env }} | tee -a "$GITHUB_STEP_SUMMARY"
+
+  cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: YosysHQ/setup-oss-cad-suite@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: numpy
+        run: sudo apt-get update && sudo apt-get install -y python3-numpy
+      - name: Every state each program can reach
+        run: |
+          set -o pipefail
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          s=0; /usr/bin/python3 formal/late/late.py | tee late.log || s=$?
+          grep -v "^    " late.log >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit $s
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: late
+          path: late.log

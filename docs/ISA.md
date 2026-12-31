@@ -74,6 +74,8 @@ While the flag is down, everything the program does at its pins and to the host 
 
 `moasm.py -l` prints the smallest `LAT` for a program running alone. It assumes the thread starts each instant on time; with several busy threads, allow for the sum of what can coincide. Host register 7 gives the largest lag seen since the flags were last cleared, so the margin can be measured.
 
+`formal/late/late.py` finds the least latency by searching every state a program can reach, for every input (formal/README.md, "Can a program be late"). So far: `fw/spi_target.s` 6 (clock of 4 cycles or more to the bit), `fw/spi.s` 11, `fw/uart.s` with both directions running 15. For the first two `moasm.py -l` says 5 and 11. For the UART it says 6, because it looks at one thread at a time: the other nine cycles are the receiver's error path and two waits that are already satisfied, running ahead of a transmit bit, which is the sum the sentence above speaks of.
+
 A `tget`, `tput` or `push` that finds the memory port busy is simply fetched again a cycle or two later. No logical time passes and no other thread can run in between, so this shows only as lag.
 
 ## Following a line: `sync`

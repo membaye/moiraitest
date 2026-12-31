@@ -167,6 +167,125 @@ read as 0), and [docs/VERIFICATION.md](../docs/VERIFICATION.md) has the numbers:
 flip-flops for the pair, 210 rounds, 39 minutes, and 24 planted faults of 24 found. CI runs it on the netlist of
 every layout (job `lec` of the `gds` workflow).
 
+## Can a program be late
+
+The proofs above are about the kernel whatever the program. They say that the late flag tells the truth; they
+cannot say that a given program keeps it down. A test can, for the inputs it tried.
+
+    python3 formal/late/late.py                # every case of formal/late/cases.py; needs yosys, a C compiler, numpy, iverilog
+    python3 formal/late/late.py --lemmas free  # the three facts below, for the graph of one environment; needs yosys-abc
+    python3 formal/late/late.py --load "uart,BIT=52" --go uart.uart --env free --lat 15 --far 51    # a case of one's own
+
+asks it for a program, a latency and a description of the outside, for every input that description allows and
+for runs of any length. The answer is "never late", with the lag of the latest pin write the program can ever
+make (one more is the least latency it can be given), or the shortest run that ends in the late flag.
+
+**The search.** Yosys turns `src/moirai_core.v`, as it is, with `formal/late/top.v` around it into a graph of
+63,000 AND gates and 2,400 flip-flops. The program memory is outside the graph: the search has the program as
+a table. The graph is simulated in three values, 0, 1 and unknown (`tern.c`: an AND with a known 0 is a known 0
+whatever the other input, so what comes out known is what the circuit does for every way of filling in the
+unknowns). What decides a program's timing is kept known: where every thread is and what it waits for, every
+thread's time, the pipeline. Data is unknown: the host's bytes, the level of every pin the environment has no
+rule for, the registers those reach, the CRC and run-length registers. One state of the search therefore stands
+for every state of the chip that differs from it only in data. From the reset state the search goes cycle by
+cycle, breadth first, to every state that can follow, trying both values of each input that has a rule (the pins
+of the environment, the host starting a thread, the trace memory taking a record), and stops when no state is
+new. In every state it visits the late flag must be known to be down.
+
+Where something that decides timing comes out unknown, the search decides it both ways and goes on with both:
+a branch on data, a counted loop, a host byte that is there or not, whether a thread asleep on a free pin wakes
+in this cycle, where the look back through the history finds the edge an instruction waits for (every place the
+instruction's lag and the known part of the history allow, and nowhere). Deciding a net of the circuit both
+ways can only add runs, never lose one. If something unknown is left that nothing on that list accounts for,
+the search stops and says so; it does not guess.
+
+**Three facts make it finite, and they are proved** (`lemmas.py`). Each is about one step of the kernel from any
+state whatever, so each is a question about a circuit without memory: two copies of the next-state function
+over the same free inputs and state, related as the fact says, and ABC (`&cec`) proves that what the fact says
+of the two next states cannot fail. Each proof is run again with its condition removed and has to fail.
+
+| Lemma | Statement | ABC |
+|---|---|---|
+| `shift` | **The kernel has no absolute time.** Add one to `now`, to every thread's time and to the time of the instruction in X, and turn the pins' schedule by one slot: the next state is the next state of the original shifted the same way, and what the kernel asks of its surroundings is the same. So the search shifts every state back to `now` = 0, and the 65,536 values of the clock are one. Two things are excepted, and every visited state is checked for them: the instruction `since` (it copies the time into a register, where it is data) and a thread number past the last thread. | 17 s |
+| `dead` | **What the search sets to zero cannot matter.** Two states that differ only in the registers of stage X while X is empty and not about to be handed a follow-on instruction, in those of stage D and the program memory's output while D is empty, and in the instruction register while X is empty, ask the same of their surroundings and go to states that again differ only so. | 8 min |
+| `timer` | **A sleeping thread's time matters only by being `now` or not.** Two states that differ only in the time of threads waiting for a time, where neither time is `now`, go to states that differ only there. So a timer further off than a limit can be kept as "far": every cycle it either stays far or is exactly at the limit. A delay of 521 cycles and one of 52 are then the same to the search, and a proof with the limit at 16 holds for every delay above 16. | 20 s |
+
+Everything else the search drops, it drops by calling it unknown, which needs no proof: the fields of free
+threads, the time of a thread that waits for a pin, a byte or its children, the history of pins without a rule,
+history older than a case says anyone looks, registers of which one bit is unknown, and (where a case asks for
+it) loop counters, so that a counted loop may end at any turn.
+
+**The environment** is a Verilog module (`formal/late/env/`) that passes the pins on and says, cycle by cycle,
+whether what the world just did is allowed. `free.v` allows everything. `spi_target.v` is an SPI controller
+with a least clock period, least high and low times, and setup, hold and width for chip select. An environment
+that is stricter than it reads proves less than it seems to (the first version of this one kept the clock 12
+cycles apart whatever its period said, through a hold counter). So each environment has outputs for the
+tightest things it claims to allow, the shortest period among them, and a case passes only if the search saw
+every one.
+
+**The cases** (`cases.py`), on the 14-thread kernel. "Free" means any level in any cycle, and for the host:
+bytes or none at any time.
+
+| Case | Around the program | Latency | Result | States |
+|---|---|---|---|---|
+| `spi_target` | `fw/spi_target.s`; SCK 4 cycles or more to the bit (15 MHz), any duty cycle; chip select 12 cycles of setup, hold and width; MOSI free | 6 | **never late**; the latest pin write runs at lag 5 | 130,857 |
+| `spi_target_3` | the same, SCK at 3 cycles | 6 | late 56 cycles from reset | |
+| `spi_target_cs` | the same at 4 cycles, chip select timing 6 cycles | 6 | late 20 cycles from reset | |
+| `spi_target_lat5` | the same at 4 cycles | 5 | late 64 cycles from reset | |
+| `uart` | `fw/uart.s`, both directions, 52 cycles to the bit or more; RX free, the host free | 15 | **never late**; the latest pin write runs at lag 14 | 592,867 |
+| `uart_any` | the same for every bit time of 17 cycles or more (3.5 Mbaud at 60 MHz), loop counters unknown | 15 | **never late**; lag 14 | 143,245 |
+| `uart_lat14` | the same | 14 | late 66 cycles from reset | |
+| `spi` | `fw/spi.s`, the controller, 15 cycles to the half bit; MISO free, the host free | 11 | **never late**; the latest pin write runs at lag 10 | 2,627 |
+| `spi_lat10` | the same | 10 | late 266 cycles from reset | |
+
+Each case that is expected to be late is a proved one with one number changed. They are there so that "never
+late" is not the only answer the search has been seen to give, and they show how near the edge each proof is.
+
+The UART's number was not expected: two of its tests run at latency 10 and pass. The search's way to lag 14 is a
+stop bit that reads low while the transmitter has a start bit due. The receiver's error path is four
+instructions and a branch guessed wrongly; it then finds the line high already and a new falling edge already
+in the history, and each of those two waits, since another thread is ready, ends in a fresh pick, which the
+receiver wins both times because its time is the older. The transmitter's start bit is issued 14 cycles
+after its time. No test had that coincidence in it. At latency 10 it raises the late flag and moves one edge of
+one byte by a few cycles, which no UART will notice; but the promise that pins are exact while the flag is down
+needs 15 here ([docs/ISA.md](../docs/ISA.md), "Order and latency").
+
+**Held against a simulator** (`simcheck.py`). The search rests on Yosys's reading of the RTL, on the names of
+2,400 state bits being the right ones, and on its own shifting, forgetting and deciding. So for every proved
+case random runs that the environment allows (two of 30,000 cycles) are made with the graph and then given to
+Icarus Verilog, which runs the RTL itself and writes down every register in every cycle. In every cycle the
+graph's state must be the simulator's, bit for bit; the simulator's state must lie inside a state the search
+visited, and the search's own next states must include one that holds where the simulator goes; a timer the
+search calls far must be far; and the runs must execute every instruction the search executed. While this was
+being built that comparison caught the checker itself following a wrong state, and nothing else; the wrong
+environment above was caught by following one waveform by hand, which is why environments now carry their own
+evidence.
+
+**What is assumed**, beyond the environment of each case:
+
+- It is the kernel alone. The trace memory appears as the one signal the kernel waits for: a thread's record
+  is taken within eight cycles (`rec_k`; two in the case `uart`, the largest). `moirai_tape.v` writes one
+  record a cycle and a thread's last, so that is seven records in front of it: a time stamp, a thread the host
+  starts, traced pins that change. With two cycles or four in place of eight the results are the same. The
+  two host settings that add records to instructions are off.
+- The data memory answers whenever it likes; a program that uses it is found late (none of the three does).
+- The host does not kill threads or change the program while it runs; several threads are started at least
+  64 cycles apart (a start is three bytes on the host port).
+- The run starts from reset, and reset leaves every register of the kernel at zero.
+- Visited states are remembered by a 128-bit hash.
+- Yosys's reading of the RTL, as in every proof here; the comparison with Icarus Verilog is a check of it on
+  60,000 cycles a case, not a proof.
+
+**What it does not reach.** The search visits every combination of the states of the threads it is given, and
+it is 800 lines of Python around a C loop: the UART is 600,000 states and three minutes on two cores. The UART and the SPI
+controller started together passed 750,000 states without an end in sight, and were stopped. For the I2C
+target an environment was tried in which the chip's own pull on the data line comes back to it: 1.7 million
+states and no end. The full-speed USB device has not been tried.
+So what is proved is three programs, each alone; for programs together the rule of `docs/ISA.md` stands (allow
+for the sum of what can coincide), and the late flag.
+
+CI runs the lemmas for both environments and every case on each push (workflow `late`).
+
 ## What is not proved
 
 - **The pads and the glue.** The two synchronising flip-flops on every input, the reset synchroniser and
@@ -176,4 +295,6 @@ every layout (job `lec` of the `gds` workflow).
 - That whole visits of threads happen in the model's order from end to end. `order` proves each pick and
   `pipe` that the pipeline hands every thread its own state; that the two add up to the model's schedule is
   the lockstep test's job.
-- Anything about timing, or about the layout below its netlist.
+- That a program other than the three above keeps the late flag down for every input, or that those three
+  do so together.
+- Anything about electrical timing, or about the layout below its netlist.
