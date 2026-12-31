@@ -63,6 +63,7 @@ RTL = ['project.v', 'moirai_sys.v', 'moirai_core.v', 'moirai_tape.v', 'moirai_ra
 POWER = {'VDD', 'VSS', 'VPWR', 'VGND', 'VDD!', 'VSS!', 'VDDARRAY!', 'VDDARRAY', 'VNB', 'VPB'}
 INPUTS = 3 + 8 + 8 + 2 * 32             # clk, rst_n, ena, ui_in, uio_in and what the two memories read out
 JOBS = int(os.environ.get('LEC_JOBS', 0)) or os.cpu_count() or 1
+LIMITS = [int(x) for x in os.environ.get('LEC_LIMITS', '1000,30000,0').split(',')]      # conflicts the SAT solver may spend on one candidate (0: as many as it takes); see prove()
 
 
 def run(cmd, log):
@@ -194,9 +195,9 @@ sat -seq 2 -set-at 1 in_rst_n {r} -prove-asserts -prove-skip 1 both
     return 'no model found: SUCCESS!' in log, nets
 
 
-def prove(w, tag, gate_il):
-    """The two machines side by side, as one circuit of AND gates and flip-flops with one output, "they differ";
-    then ABC.  Gives (proved, a line about it)."""
+def miter(w, tag, gate_il):
+    """The two machines side by side, as one circuit of AND gates and flip-flops with one output, "they differ".
+    Gives None, or what is wrong."""
     base = '%s/%s' % (w, tag)
     if yosys('''read_rtlil {w}/gold.il
 read_rtlil {gate}
@@ -211,20 +212,35 @@ setundef -zero
 aigmap
 opt_clean
 write_aiger -zinit -symbols {base}.aig
-'''.format(w=w, gate=gate_il, base=base), base + '_miter'): return False, 'Yosys could not put the two machines side by side (%s_miter.log)' % base
+'''.format(w=w, gate=gate_il, base=base), base + '_miter'): return 'Yosys could not put the two machines side by side (%s_miter.log)' % base
     head = open(base + '.aig', 'rb').readline().split()                  # aig <variables> <inputs> <flip-flops> <outputs> <ands>
     if len(head) != 6 or int(head[2]) != INPUTS or int(head[4]) != 1:
-        return False, 'the double machine has %s inputs and %s outputs, not %d and 1' % (head[2:3], head[4:5], INPUTS)
-    t0 = time.time()
-    run(['yosys-abc', '-c', 'read_aiger %s.aig; scorr -v -q; write_aiger %s_left.aig' % (base, base)], base + '_abc.log')
-    log = open(base + '_abc.log').read(); left = open(base + '_left.aig', 'rb').read().split(b'\n') if os.path.exists(base + '_left.aig') else [b'', b'']
-    calls = re.search(r'SAT calls : Proof = (\d+)\. Cex = (\d+)\. Fail = (\d+)', log); rounds = len(re.findall(r'^\s*\d+ : C = ', log, re.M))
-    after = left[0].split(); done = len(after) == 6 and after[3] == b'0' and after[5] == b'0' and left[1].strip() == b'0'
-    line = '%d inputs, %s flip-flops and %s AND gates; %d rounds of refinement, %s proofs by SAT, %s candidates refuted, %s given up; %s; %d minutes' % (
-        int(head[2]), head[3].decode(), head[5].decode(), rounds, calls.group(1) if calls else '?', calls.group(2) if calls else '?', calls.group(3) if calls else '?',
-        'nothing is left of the double machine and its output is the constant 0' if done else
-        'stopped: the output is not something it can prove constant' if 'no longer a candidate constant' in log else 'NOT merged away (%s_abc.log)' % base, (time.time() - t0) / 60)
-    return done, line
+        return 'the double machine has %s inputs and %s outputs, not %d and 1' % (head[2:3], head[4:5], INPUTS)
+
+
+def prove(w, tag, limits):
+    """ABC on the double machine.  A candidate that the SAT solver can neither prove nor refute within a limit of
+    conflicts is given up, and too many of those can cost the proof; so with several limits the same proof is
+    started once for each, side by side, and the first to succeed ends the others.
+    Gives (proved, rounds, given up, the limit it ran with, a line about it)."""
+    base = '%s/%s' % (w, tag); t0 = time.time(); runs = []; best = None
+    for c in limits:
+        log = open('%s_abc%d.log' % (base, c), 'w')
+        runs.append((c, subprocess.Popen(['yosys-abc', '-c', 'read_aiger %s.aig; scorr -C %d -v -q; write_aiger %s_left%d.aig' % (base, c, base, c)], stdout=log, stderr=subprocess.STDOUT)))
+    while runs and not (best and best[0]):
+        time.sleep(1)
+        for c, p in [r for r in runs if r[1].poll() is not None]:
+            runs.remove((c, p)); log = open('%s_abc%d.log' % (base, c)).read(); name = '%s_left%d.aig' % (base, c)
+            left = open(name, 'rb').read().split(b'\n') if os.path.exists(name) else [b'', b'']; after = left[0].split()
+            done = len(after) == 6 and after[3] == b'0' and after[5] == b'0' and left[1].strip() == b'0'
+            calls = re.search(r'SAT calls : Proof = (\d+)\. Cex = (\d+)\. Fail = (\d+)', log); rounds = len(re.findall(r'^\s*\d+ : C = ', log, re.M))
+            got = (done, rounds, int(calls.group(3)) if calls else -1, c, '%d rounds of refinement, %s proofs by SAT, %s candidates refuted, %s given up at %s conflicts; %s; %d minutes' % (
+                rounds, calls.group(1) if calls else '?', calls.group(2) if calls else '?', calls.group(3) if calls else '?', c or 'no limit of',
+                'nothing is left of the double machine and its output is the constant 0' if done else
+                'stopped: the output is not something it can prove constant' if 'no longer a candidate constant' in log else 'NOT merged away (%s_abc%d.log)' % (base, c), (time.time() - t0) / 60))
+            if best is None or done or (not best[0] and c == max(limits, key=lambda x: x or 1 << 60)): best = got
+    for c, p in runs: p.kill()
+    return best
 
 
 def main(nl, lib, w=None, faults=0):
@@ -248,21 +264,29 @@ def main(nl, lib, w=None, faults=0):
     # the planted faults run beside the proof itself
     def fault(k_victim):
         k, victim = k_victim; t = Netlist(nl); t.plant(victim[1], outputs); t.write('%s/fault%d.v' % (w, k))
-        if gate(w, lib, '%s/fault%d.v' % (w, k), 'fault%d' % k): return victim, True, 'Yosys could not read it'
-        done, line = prove(w, 'fault%d' % k, '%s/fault%d.il' % (w, k))
-        for f in ('fault%d.il' % k, 'fault%d_reset.il' % k, 'fault%d.aig' % k, 'fault%d.v' % k): os.remove(os.path.join(w, f))
-        return victim, done, line
+        bad = gate(w, lib, '%s/fault%d.v' % (w, k), 'fault%d' % k) or miter(w, 'fault%d' % k, '%s/fault%d.il' % (w, k))
+        for f in ('fault%d.il' % k, 'fault%d_reset.il' % k, 'fault%d.v' % k): os.path.exists(os.path.join(w, f)) and os.remove(os.path.join(w, f))
+        return (True, 0, 0, 0, str(bad)) if bad else prove(w, 'fault%d' % k, LIMITS[:1])
+    def whole():
+        bad = miter(w, 'proof', w + '/gate.il'); head = open(w + '/proof.aig', 'rb').readline().split() if not bad else []
+        return (False, 0, 0, 0, bad) if bad else prove(w, 'proof', LIMITS), head
     rnd = random.Random(1); cells = [c for c in n.cells if not c[0].startswith('RM_') and c[1] not in tree]
     victims = rnd.sample(cells, faults) if faults else []
     with ThreadPoolExecutor(max(1, JOBS)) as pool:
-        main_proof = pool.submit(prove, w, 'proof', w + '/gate.il'); planted = list(pool.map(fault, enumerate(victims)))
-        done, line = main_proof.result()
-    print('  the two machines side by side: ' + line)
+        main_proof = pool.submit(whole); planted = list(pool.map(fault, enumerate(victims)))
+        (done, rounds, gave_up, limit, line), head = main_proof.result()
+        # a fault whose proof stopped only after candidates had been given up is asked again with the limit that proved the netlist
+        again = [k for k, r in enumerate(planted) if not r[0] and r[2] and limit != LIMITS[0]] if done else []
+        for k, r in zip(again, pool.map(lambda k: prove(w, 'fault%d' % k, [limit]), again)): planted[k] = r
+    if head: print('  the two machines side by side: %s inputs, %s flip-flops and %s AND gates' % (head[2].decode(), head[3].decode(), head[5].decode()))
+    print('  the proof: ' + line)
     print('LEC: the netlist is %s; %d minutes' % ('proved to be the RTL, at the chip\'s 24 outputs and the 330 pins of the two memories, from reset on and for every input'
           if done and not wrong and not bad else 'NOT proved to be the RTL', (time.time() - t0) / 60))
     if faults:
-        missed = ['%s %s' % (v[0].replace('sg13cmos5l_', ''), v[1]) for v, d, _ in planted if d]
-        print('LEC faults: %d cells of the netlist had their output inverted, one at a time; the proof failed for %d of them' % (len(planted), len(planted) - len(missed)))
+        missed = ['%s %s' % (v[0].replace('sg13cmos5l_', ''), v[1]) for v, r in zip(victims, planted) if r[0]]
+        caught = [r for r in planted if not r[0]]; clean = sum(1 for r in caught if r[2] == 0)
+        print('LEC faults: %d cells of the netlist had their output inverted, one at a time; the proof failed for %d of them%s' % (
+            len(planted), len(caught), ' (after %d to %d rounds; for %d of them with no candidate given up before)' % (min(r[1] for r in caught), max(r[1] for r in caught), clean) if caught else ''))
         if missed: print('  NOT noticed: ' + ', '.join(missed))
         if tree:
             t = Netlist(nl); t.plant(next(c[1] for c in t.cells if c[1] in tree), outputs); b2, _ = clocks(t, outputs)
