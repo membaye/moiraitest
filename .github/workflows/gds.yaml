@@ -161,6 +161,7 @@ jobs:
           grep -c "SDF ERROR\|SDF WARNING" sdf.log | sed 's/^/lines of complaint from the delay file: /' || true
           grep "SDF ERROR\|SDF WARNING" sdf.log | sed 's/[0-9][0-9]*/N/g' | sort | uniq -c | sort -rn | head -6 | cut -c1-200 || true
           grep "folded\|\*\* \|sigrok agreed\|assert\|Error" sdf.log | cut -c1-240 | tail -60
+          grep "SDF: an output" sdf.log | tail -1
           (echo '```'; grep "\*\* TESTS=" sdf.log; echo '```') >> "$GITHUB_STEP_SUMMARY"
           grep -q "FAIL=0 " sdf.log && ! grep -q "PASS=0 " sdf.log
 
