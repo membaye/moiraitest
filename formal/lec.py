@@ -172,7 +172,7 @@ write_rtlil {out}.il
 
 def gold(w):
     rtl = ' '.join(os.path.join(SRC, f) for f in RTL)
-    return yosys('read_verilog -DSIM %s\nread_verilog %s/lec_sram.v\n' % (rtl, HERE) + READY.format(name='gold', out=w + '/gold'), w + '/gold')
+    return yosys('read_verilog %s\nread_verilog %s/lec_sram.v\n' % (rtl, HERE) + READY.format(name='gold', out=w + '/gold'), w + '/gold')
 
 def gate(w, lib, netlist, tag='gate'):
     return yosys('read_liberty -ignore_miss_func %s\nread_verilog %s/lec_sram.v\nread_verilog %s\n' % (lib, HERE, netlist)
