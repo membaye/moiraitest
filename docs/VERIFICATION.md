@@ -236,7 +236,7 @@ Every model the tests compare the chip with was written here, from the same read
 ## What is not verified
 
 - The files for the board have not run on a board. The SDK calls and the behaviour of the RP2's pins are taken from source and documentation.
-- No voltage drop has been computed: OpenROAD will not compute one while its connectivity check complains of the stripes over the memories (docs/LAYOUT.md), so what there is is the connectivity of every power shape and the flow's estimate of the power (21 mW at 60 MHz, typical corner).
+- The voltage drop is computed for the average current only (the flow's estimate of the power, 21 mW at 60 MHz at the typical corner), from the Metal4 stripes down, and with the two memories taken out of the picture so that OpenROAD will analyse the supply at all: at most 2.7 mV even if the current had to travel the stripes from their ends (docs/LAYOUT.md). No peak current, nothing above the stripes, nothing inside the memories.
 
 - The gate-level run with delays (section 5) has no setup and hold checks inside the cells, takes the memory's timing as one clock-to-output delay, and gives every branch of a wire the delay of its worst branch. It shows that the laid-out chip passes its tests at 60 MHz at the slow and at the fast corner; by how much is the static analysis's to say: at the slow corner by 2.2 ns (docs/LAYOUT.md).
 - The proof that the netlist is the RTL (section 5) stops at the memory macro's pins and at the netlist: that the macro does what its model does, and that the layout's polygons are the netlist, are IHP's and the flow's LVS's business.

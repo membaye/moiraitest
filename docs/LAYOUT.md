@@ -52,7 +52,16 @@ Nine of ten finished and every one of the nine meets 60 MHz at the slow corner; 
 - **Supply (VPWR): no shape is unconnected**, but the check does not pass: it calls 34 boxes "shorts", 17 on each memory, all on Metal4. `flow/power_grid.py` places each box in the macro's LEF: every one is where a stripe crosses the 6.6 um between the macro's `VDD!` pin and its `VDDARRAY!` pin in one supply column, and the LEF has a blockage there, which is all the check can see.
 - What is under that blockage the layout of the macro itself says (`flow/macro_peek.py`, the `peek` workflow, KLayout on the PDK's GDS): **in all 32 columns that have a `VDD!` pin below and a `VDDARRAY!` pin above, the macro has neither Metal4 nor a via down from Metal4 in the gap.** A stripe that crosses it joins the two pins, which are both meant to be on VPWR (`PDN_MACRO_CONNECTIONS`), and touches nothing else.
 
-So every power shape is connected and the 34 complaints are the stripes doing what they are for. This is connectivity, not voltage drop: OpenROAD will not compute a drop while its check fails, and none has been computed.
+So every power shape is connected and the 34 complaints are the stripes doing what they are for.
+
+**Voltage drop** (31 December, `flow/irdrop.tcl`, a step of the layout job). OpenROAD will not compute a drop on a net whose check fails, and the flow's own report is off for that reason. An instance that is not placed is not looked at, so the script marks the two memories as not placed, in its copy in memory only; their blockages go with them, and their pins and the 0.2 mW they use. With that the check passes on both nets and the drop is computed, for the current the timing analysis estimates at the typical corner (21.1 mW without the memories, spread over the cells that use it; an average, not a peak):
+
+| | supply (VPWR), worst / average | ground (VGND), worst / average |
+|---|---|---|
+| as the layout has it: every Metal4 stripe is a pin of the macro along its whole length | 0.27 mV / 0.05 mV | 0.35 mV / 0.05 mV |
+| the harder case: the supply reaches each stripe only at its two ends | 2.5 mV / 0.9 mV | 2.7 mV / 1.0 mV |
+
+So between the stripes and any cell there is at most 0.03 % of the 1.2 V, and 0.22 % if the current had to travel the length of the stripes. What is above the stripes is Tiny Tapeout's grid and its power switch, which this layout does not contain, and the memories' own grid is inside the macro.
 
 **Power**, as the flow's timing analysis estimates it for the routed layout at 60 MHz (it is given no record of what the chip does, so it assumes its default activity on every input): 21.3 mW at the typical corner, 16.9 mW at the slow one, 26.4 mW at the fast one. At the typical corner 13.5 mW of that is inside the 4,125 flip-flops, which are clocked in every cycle whether their thread runs or not, 7.1 mW is the clock tree, 0.5 mW the logic between the flip-flops and 0.2 mW the two memories. At 1.2 V that is 18 mA. The stripe script is another entrant's (`odb_stripes.py`, credited in its header).
 
