@@ -241,18 +241,27 @@ assumes):
 
   | Program | Outside | Never late at latency | Latest pin write | States, time |
   |---|---|---|---|---|
-  | `fw/spi_target.s` | any SCK of 4 cycles or more to the bit (15 MHz), any duty cycle; chip select 12 cycles before, after and wide; MOSI free | 6 | lag 5 | 130,857, 45 s |
-  | `fw/uart.s`, both directions | 52 cycles to the bit or more; RX free; host free | 15 | lag 14 | 592,867, 154 s |
-  | the same | every bit time of 17 cycles or more; loop counters unknown | 15 | lag 14 | 143,245, 59 s |
-  | `fw/spi.s`, the controller | 15 cycles to the half bit; MISO free; host free | 11 | lag 10 | 2,627, 1 s |
+  | `fw/spi_target.s` | any SCK of 4 cycles or more to the bit (15 MHz), any duty cycle; chip select 12 cycles before, after and wide; MOSI free | 6 | lag 5 | 130,857, 39 s |
+  | `fw/uart.s`, both directions | at 52 cycles to the bit; RX free; host free | 15 | lag 14 | 592,867, 144 s |
+  | the same | **every bit time of 18 cycles or more** (3.3 Mbaud); RX free; host free | 15 | lag 14 | 64,940, 40 s |
+  | `fw/spi.s`, the controller | **every half bit of 12 cycles or more**; MISO free; host free | 11 | lag 10 | 1,451, 1 s |
 
   One step past each of those the search has to find lateness, and does: the SPI target at 3 cycles to the bit
-  (56 cycles from reset), with chip select timing of 6 (20), at latency 5 (64); the UART at latency 14 (66); the
-  SPI controller at latency 10 (266).
+  (56 cycles from reset), with chip select timing of 6 (20), at latency 5 (64); the UART at latency 14 (36); the
+  SPI controller at latency 10 (134).
+- **A bit time is not a number here.** The register that holds it is unknown to the search; what is assumed is
+  that each delay taken from it is longer than the lag of the instruction that takes it by two cycles or more,
+  and the search reports the least delay for which that holds. So the UART's row is every baud rate up to 3.3 Mbaud
+  at once.
 - **The UART at 15 was news.** Two of its tests run it at latency 10. The case that needs 15 is a stop bit read
   low while a start bit of the transmitter is due: the receiver's error path, then two waits that are already
   satisfied, each costing a new pick that the receiver wins. The transmitter's start bit is issued 14 cycles
   after its time. The tests never had that coincidence; the search has every coincidence.
+- **Two together are late.** The UART and the SPI controller, the second started at any moment 24 cycles or
+  more after the first, at latency 16: 42 cycles from reset the search has the SPI program's first instant,
+  five instructions, arrive behind the end of a received byte, and its fifth instruction, which lowers chip
+  select, runs 16 cycles after its time. The test that runs three programs at once starts them once, and never
+  met it. For these two there is no latency at which the flag is certain to stay down.
 - **Held against Icarus Verilog.** For every proved case, 60,000 cycles of random runs: the graph's state is the
   RTL's in every bit of every register in every cycle, and every state of the RTL lies inside one the search
   visited. An environment proves nothing if it is stricter than it reads (one was), so each has outputs for the
@@ -282,5 +291,5 @@ Every model the tests compare the chip with was written here, from the same read
 - The proof that the netlist is the RTL (section 5) stops at the memory macro's pins and at the netlist: that the macro does what its model does, and that the layout's polygons are the netlist, are IHP's and the flow's LVS's business.
 - Nothing has run on an FPGA or against real parts.
 - The proofs in [formal/](../formal/README.md) do not cover: that picks and pipeline together give the model's schedule from end to end, which is the lockstep test's job; the two synchronising flip-flops on every input and the wiring between the proved blocks; the SRAM macro itself.
-- Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), and the compiler's checker measures it for a given run (section 7). Three hand-written programs are proved free of it for every input, each alone (section 9): the SPI target, the UART and the SPI controller. For the other programs, and for programs together, there is only the late flag in their tests. The proofs of section 9 take the trace memory as a port that accepts a thread's record within eight cycles, which is seven other records in front of it; they start from reset; and they are a search over 128-bit hashes of states.
+- Several threads busy at the same instant can exceed the latency. The chip reports it (late flag, largest-lag register), and the compiler's checker measures it for a given run (section 7). Three hand-written programs are proved free of it for every input, each alone (section 9): the SPI target, the UART and the SPI controller. The same search finds the UART and the SPI controller late together, at any latency, when the second is started at the wrong moment. For the other programs, and for other programs together, there is only the late flag in their tests. The proofs of section 9 take the trace memory as a port that accepts a thread's record within eight cycles, which is seven other records in front of it; they start from reset; and they are a search over 128-bit hashes of states.
 - The host port is tested at one SCK rate and phase. Its proof lets chip select, clock and data do anything in any cycle, but takes them as the two synchronising flip-flops hand them on: it says nothing about a clock too fast for those to follow (SCK above an eighth of the chip's clock).

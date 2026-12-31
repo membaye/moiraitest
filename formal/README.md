@@ -208,12 +208,22 @@ of the two next states cannot fail. Each proof is run again with its condition r
 |---|---|---|
 | `shift` | **The kernel has no absolute time.** Add one to `now`, to every thread's time and to the time of the instruction in X, and turn the pins' schedule by one slot: the next state is the next state of the original shifted the same way, and what the kernel asks of its surroundings is the same. So the search shifts every state back to `now` = 0, and the 65,536 values of the clock are one. Two things are excepted, and every visited state is checked for them: the instruction `since` (it copies the time into a register, where it is data) and a thread number past the last thread. | 17 s |
 | `dead` | **What the search sets to zero cannot matter.** Two states that differ only in the registers of stage X while X is empty and not about to be handed a follow-on instruction, in those of stage D and the program memory's output while D is empty, and in the instruction register while X is empty, ask the same of their surroundings and go to states that again differ only so. | 8 min |
-| `timer` | **A sleeping thread's time matters only by being `now` or not.** Two states that differ only in the time of threads waiting for a time, where neither time is `now`, go to states that differ only there. So a timer further off than a limit can be kept as "far": every cycle it either stays far or is exactly at the limit. A delay of 521 cycles and one of 52 are then the same to the search, and a proof with the limit at 16 holds for every delay above 16. | 20 s |
+| `timer` | **A sleeping thread's time matters only by being `now` or not.** Two states that differ only in the time of threads waiting for a time, where neither time is `now`, go to states that differ only there. So a timer further off than a limit can be kept as "far": every cycle it either stays far or is exactly at the limit. | 20 s |
 
 Everything else the search drops, it drops by calling it unknown, which needs no proof: the fields of free
 threads, the time of a thread that waits for a pin, a byte or its children, the history of pins without a rule,
 history older than a case says anyone looks, registers of which one bit is unknown, and (where a case asks for
 it) loop counters, so that a counted loop may end at any turn.
+
+**A bit time that is not a number.** A program takes its bit time from a register, and a proof for 52 cycles
+to the bit says nothing of 53. So a case may name registers whose content is unknown to the search (`anyd`).
+One thing is assumed of such a register: every delay taken from it is longer than the limit for "far" plus the
+lag of the instruction that takes it. Then the thread goes to sleep (the delay is not already over), and its
+timer is far from the moment it is set, which is all the search keeps of a timer anyway. The search reports the
+largest lag it met at such an instruction, and with it the least delay for which the assumption holds: in a run
+with any longer delay, the first instruction to break the assumption would need a larger lag than any state the
+search visited has, and until that instruction the run is inside the visited states. So the proof is for every
+bit time from that number up. With the limit at 1 that is 18 cycles for the UART and 12 for the SPI controller.
 
 **The environment** is a Verilog module (`formal/late/env/`) that passes the pins on and says, cycle by cycle,
 whether what the world just did is allowed. `free.v` allows everything. `spi_target.v` is an SPI controller
@@ -232,14 +242,16 @@ bytes or none at any time.
 | `spi_target_3` | the same, SCK at 3 cycles | 6 | late 56 cycles from reset | |
 | `spi_target_cs` | the same at 4 cycles, chip select timing 6 cycles | 6 | late 20 cycles from reset | |
 | `spi_target_lat5` | the same at 4 cycles | 5 | late 64 cycles from reset | |
-| `uart` | `fw/uart.s`, both directions, 52 cycles to the bit or more; RX free, the host free | 15 | **never late**; the latest pin write runs at lag 14 | 592,867 |
-| `uart_any` | the same for every bit time of 17 cycles or more (3.5 Mbaud at 60 MHz), loop counters unknown | 15 | **never late**; lag 14 | 143,245 |
-| `uart_lat14` | the same | 14 | late 66 cycles from reset | |
-| `spi` | `fw/spi.s`, the controller, 15 cycles to the half bit; MISO free, the host free | 11 | **never late**; the latest pin write runs at lag 10 | 2,627 |
-| `spi_lat10` | the same | 10 | late 266 cycles from reset | |
+| `uart` | `fw/uart.s`, both directions, at 52 cycles to the bit, loop counters exact; RX free, the host free | 15 | **never late**; the latest pin write runs at lag 14 | 592,867 |
+| `uart_any` | the same for **every bit time of 18 cycles or more** (3.3 Mbaud at 60 MHz): the bit time unknown, loop counters unknown | 15 | **never late**; lag 14 | 64,940 |
+| `uart_lat14` | the same | 14 | late 36 cycles from reset | |
+| `spi` | `fw/spi.s`, the controller, for **every half bit of 12 cycles or more**; MISO free, the host free | 11 | **never late**; the latest pin write runs at lag 10 | 1,451 |
+| `spi_lat10` | the same | 10 | late 134 cycles from reset | |
+| `uart_spi` | the two together, each in its own frame, the second started 24 cycles or more after the first | 16 | **late** 42 cycles from reset | |
 
-Each case that is expected to be late is a proved one with one number changed. They are there so that "never
-late" is not the only answer the search has been seen to give, and they show how near the edge each proof is.
+Each of the first five cases that are expected to be late is a proved one with one number changed. They are
+there so that "never late" is not the only answer the search has been seen to give, and they show how near the
+edge each proof is. The last one is a finding.
 
 The UART's number was not expected: two of its tests run at latency 10 and pass. The search's way to lag 14 is a
 stop bit that reads low while the transmitter has a start bit due. The receiver's error path is four
@@ -276,13 +288,25 @@ evidence.
 - Yosys's reading of the RTL, as in every proof here; the comparison with Icarus Verilog is a check of it on
   60,000 cycles a case, not a proof.
 
+**Two programs together are late, at any latency.** `uart_spi` starts the UART and then, 24 cycles or more
+later, the SPI controller, at latency 16, which is as far as the chip's schedule reaches. The SPI program's
+first instant is five instructions, the fifth of which lowers chip select. If the host's start lands in the
+cycle in which the UART's receiver has a stop bit to check, right behind a look of the transmitter for its
+next byte, the receiver goes first, having the lower number: three instructions and a wait that is already
+satisfied, which costs a new pick. The new thread's five instructions then run at lags 12 to 16, and at 16
+the write to chip select has missed its slot. Nothing is wrong with either program, and the flag says what happened, but it means that for
+these two there is no latency at which the flag is certain to stay down, so long as the host may start the
+second at any moment. The test `three_at_once` runs them (and an I2C target) at latency 15 without the flag;
+it starts them once.
+
 **What it does not reach.** The search visits every combination of the states of the threads it is given, and
-it is 800 lines of Python around a C loop: the UART is 600,000 states and three minutes on two cores. The UART and the SPI
-controller started together passed 750,000 states without an end in sight, and were stopped. For the I2C
-target an environment was tried in which the chip's own pull on the data line comes back to it: 1.7 million
-states and no end. The full-speed USB device has not been tried.
-So what is proved is three programs, each alone; for programs together the rule of `docs/ISA.md` stands (allow
-for the sum of what can coincide), and the late flag.
+it is 800 lines of Python around a C loop: the UART with exact loop counters is 600,000 states and three
+minutes on two cores, the two programs above took 700,000 states to reach their late one. For the I2C target
+an environment was tried in which the chip's own pull on the data line comes back to it: 1.7 million states
+and no end. The full-speed USB device with its pins free is late within a hundred cycles, as it must be (it
+follows a line that has rules), and an environment with those rules has not been written. So what is proved
+is three programs, each alone; for programs together the rule of `docs/ISA.md` stands (allow for the sum of
+what can coincide), and the late flag.
 
 CI runs the lemmas for both environments and every case on each push (workflow `late`).
 

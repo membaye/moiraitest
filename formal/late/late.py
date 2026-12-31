@@ -36,7 +36,7 @@ NT = 14
 S_FREE, S_READY, S_TIMER, S_PIN, S_POP, S_JOIN = range(6)
 
 # The nets of the kernel that the search may decide (both ways) when they come out unknown.
-NETS = 'taken hfound hk sfound sk looping'.split()
+NETS = 'taken hfound hk sfound sk looping at_once'.split()
 YOSYS = """
 read_verilog {top}
 read_verilog {env}
@@ -192,9 +192,9 @@ class Late(Exception): pass
 
 
 class Explorer:
-    def __init__(s, aig, rom, lat, entries, par=0, enum=(), rec_k=2, hist=17, far=0, loose=False, gap=64, log=sys.stdout):
+    def __init__(s, aig, rom, lat, entries, par=0, enum=(), rec_k=2, hist=17, far=0, loose=False, gap=64, anyd=(), log=sys.stdout):
         s.a = aig; s.lay = Layout(aig); s.rom = rom; s.log = log; s.lat = lat
-        s.hdepth = hist; s.far = far; s.loose = loose
+        s.hdepth = hist; s.far = far; s.loose = loose; s.anyd = set(anyd); assert far or not anyd
         g = s.f = {nm: Field(s.lay, nm) for nm in s.lay.field}
         per = lambda nm: [g[f'core.{nm}[{i}]'] for i in range(NT)]
         s.st, s.pc, s.tm, s.cnt, s.fr, s.anc, s.par, s.wm, s.wp, s.tf = (per(x) for x in 'st pc tm cnt fr anc par wm wp tf'.split())
@@ -207,6 +207,11 @@ class Explorer:
         s.engine = [g[f'core.{x}[{i}]'] for i in range(4) for x in ('crc', 'poly', 'run', 'lastb', 'line') if f'core.{x}[{i}]' in g]
         s.outside = [f for nm, f in g.items() if not nm.startswith('core.')]     # the environment's and top.v's own registers
         s.pinx = [g[f'core.pinx[{i}]'] for i in range(4)]
+        # what canon() calls unknown, as masks
+        s.m_always = sum(f.M for f in s.engine) | sum(s.hist[k].M for k in range(hist + 1, 17)) | (g['core.max_lag'].M if 'core.max_lag' in g else 0)
+        s.m_always |= sum(s.rf[r].M for r in s.anyd)                # registers that hold delays of any length
+        s.m_free = [sum(f[i].M for f in (s.pc, s.tm, s.cnt, s.fr, s.anc, s.par, s.wm, s.wp, s.tf)) for i in range(NT)]
+        s.m_wait = [s.wm[i].M | s.wp[i].M for i in range(NT)]
         # what must be known for a measure of how unknown a state is: everything but data
         s.ctlmask = 0
         for nm, f in g.items():
@@ -244,13 +249,14 @@ class Explorer:
         net = lambda nm, w: [aig.outputs.get((nm, b), 0) for b in range(w)]
         s.n_taken = net('core.taken', 1)[0]; s.n_hfound = net('core.hfound', 1)[0]; s.n_hk = net('core.hk', 4)
         s.n_sfound = net('core.sfound', 1)[0]; s.n_sk = net('core.sk', 4); s.n_loop = net('core.looping', 1)[0]
+        s.n_once = net('core.at_once', 1)[0]
         s.hall = [s.lay.where[f'core.hist[{k}]'] for k in range(17)]; s.hpos = s.hall[:2]
         s.o_ok = aig.outputs[('ok', 0)]; s.o_en = aig.outputs[('imem_en', 0)]
         s.o_addr = [aig.outputs[('imem_addr', b)] for b in range(9)]
         s.o_cov = [aig.outputs.get(('cov', b), 0) for b in range(8)]
         # ---- what is found on the way
         s.cov = 0; s.pcs = set(); s.nsim = 0; s.nsplit = collections.Counter()
-        s.maxlag = 0; s.maxlag_at = None; s.maxw = 0; s.maxw_at = None; s.maxw_key = None; s.seen = None
+        s.maxlag = 0; s.maxlag_at = None; s.maxw = 0; s.maxw_at = None; s.maxw_key = None; s.seen = None; s.maxd = 0
 
     # ------------------------------------------------------------------ one cycle
     def sim(s, st, assigns):
@@ -286,8 +292,9 @@ class Explorer:
         one = np.uint64(1); sh = np.uint64(j)
         return State(s.lay.pack(((nh >> sh) & one).astype(np.uint8)), s.lay.pack(((nl >> sh) & one).astype(np.uint8)), iq)
 
-    def unknowns(s, n):
-        """what must be known in a state and is not: a list of names (empty = fine)"""
+    def unknowns(s, n, far_thread=None):
+        """what must be known in a state and is not: a list of names (empty = fine).  far_thread: the thread that
+        has just been given a delay of unknown length, which is far by assumption"""
         bad = []; g = s.f; k = n.known
         for nm in ('core.dv', 'core.xv', 'core.now', 'core.ev_late', 'core.ev_spin'):
             if not k(g[nm]): bad.append(nm)
@@ -307,7 +314,7 @@ class Explorer:
             if v == S_FREE: continue
             for f, nm in ((s.pc[i], 'pc'), (s.fr[i], 'fr'), (s.anc[i], 'anc'), (s.par[i], 'par')) + (() if s.loose else ((s.cnt[i], 'cnt'),)):
                 if not k(f): bad.append(f'{nm}[{i}]')
-            if v in (S_READY, S_TIMER) and not k(s.tm[i]): bad.append(f'tm[{i}]')
+            if v in (S_READY, S_TIMER) and not k(s.tm[i]) and not (v == S_TIMER and i == far_thread): bad.append(f'tm[{i}]')
             if v in (S_PIN, S_POP) and not (k(s.wm[i]) and k(s.wp[i])): bad.append(f'wait[{i}]')
         return bad
 
@@ -338,15 +345,12 @@ class Explorer:
         n.h |= s.hforget; n.l |= s.hforget                          # pins without rules have no history
         for f in s.rf:                                              # a register with an unknown bit is unknown
             if not n.known(f): n.unk(f)
-        for f in s.engine: n.unk(f)                                 # CRC, run length, line state: data
-        for k in range(s.hdepth + 1, 17): n.unk(s.hist[k])          # history older than anyone looks
-        if 'core.max_lag' in g: n.unk(g['core.max_lag'])
-        for i in range(NT):
+        n.h |= s.m_always; n.l |= s.m_always                        # CRC, run length, line state: data; history
+        for i in range(NT):                                         # older than anyone looks; the statistics
             v = n.get(s.st[i])
-            if v == S_FREE:
-                for f in (s.pc[i], s.tm[i], s.cnt[i], s.fr[i], s.anc[i], s.par[i], s.wm[i], s.wp[i], s.tf[i]): n.unk(f)
+            if v == S_FREE: n.h |= s.m_free[i]; n.l |= s.m_free[i]  # a free thread: everything but that it is free
             elif v in (S_READY, S_TIMER, S_JOIN):
-                n.unk(s.wm[i]); n.unk(s.wp[i])
+                n.h |= s.m_wait[i]; n.l |= s.m_wait[i]              # what it waited for
                 if v == S_JOIN: n.unk(s.tm[i])
                 elif v == S_TIMER and s.far:                        # a timer far off: all that is kept is that it is far
                     t = n.get(s.tm[i])
@@ -395,6 +399,12 @@ class Explorer:
                     if fits[k] != 0 and not any(fits[j] == 1 for j in range(lo, k)):
                         alts.append({('net', s.n_sfound): 1, **{('net', x): k >> b & 1 for b, x in enumerate(s.n_sk)}})
                 out.append(('sync', alts))
+            if am == 1 and not aa >> 6 & 1 and ('net', s.n_once) not in assign:
+                # A delay from a register of unknown content.  What is assumed of such a register is that every
+                # delay taken from it is longer than far + 31 cycles: longer than any lag, so the thread sleeps,
+                # and far off when it is set.  One alternative, not two: this is the assumption, not a case.
+                r = aa & 15; r = (r & 7) if r & 8 else (st.get(g['core.xf']) << 3 | r)
+                if r in s.anyd: out.append(('delay', [{('net', s.n_once): 0}]))
         for i in range(NT):                                                 # a thread asleep on a pin: is this the cycle
             if st.get(s.st[i]) == S_PIN:
                 wp = st.get(s.wp[i])
@@ -424,6 +434,7 @@ class Explorer:
             cvw = [(int(x), int(y)) for x, y in (s.a.lit(x) for x in s.o_cov)]
             for k in range(len(chunk)):
                 need = None; lanes = []; t = 0; cv = 0
+                far_thread = st.get(s.f['core.xth']) if ('net', s.n_once) in chunk[k] else None
                 for j0 in range(s.nlane):
                     j = k * s.nlane + j0
                     if not ok_h >> j & 1: continue                  # the surroundings do not do this
@@ -435,7 +446,7 @@ class Explorer:
                         if any((x >> j & 1) == (y >> j & 1) for x, y in adw): need = need or ['imem_addr']; t += 100; iq = 0
                         else: iq = s.rom[sum((x >> j & 1) << b for b, (x, y) in enumerate(adw))]
                     n = s.lane_state(nh, nl, j, iq)
-                    bad = s.unknowns(n)
+                    bad = s.unknowns(n, far_thread)
                     if bad: need = need or bad; t += bin(n.h & n.l & s.ctlmask).count('1')
                     elif not need:
                         lanes.append((j0, n))
@@ -518,6 +529,9 @@ class Explorer:
             if op == 4 and ir >> 14 & 15 == 8: raise Late(('clock', st, {}, 0))
             s.pcs.add(pc)
             if lag > s.maxlag: s.maxlag = lag; s.maxlag_at = pc
+            if s.anyd and (0 if op == 5 else ir >> 25 & 7) == 1 and not ir >> 24 & 1:     # a delay from a register
+                r = ir >> 18 & 15; r = (r & 7) if r & 8 else (st.get(g['core.xf']) << 3 | r)
+                if r in s.anyd and lag > s.maxd: s.maxd = lag
             if op in (1, 11, 13) or (op == 14 and not ir >> 5 & 1) or (op == 0 and not (ir >> 5 & 3 == 3 and ir >> 12 & 3 == 3)):
                 if lag > s.maxw: s.maxw = lag; s.maxw_at = pc; s.maxw_key = st.key(s.lay.nbytes)
         return s.expand(st)
@@ -525,10 +539,10 @@ class Explorer:
     def notes(s, other=None):
         """what was noted on the way: handed over by a helper process (and begun afresh there), or taken in from one"""
         if other is None:
-            r = (s.cov, s.pcs, s.nsim, s.nsplit, s.maxlag, s.maxlag_at, s.maxw, s.maxw_at, s.maxw_key)
+            r = (s.cov, s.pcs, s.nsim, s.nsplit, s.maxlag, s.maxlag_at, s.maxw, s.maxw_at, s.maxw_key, s.maxd)
             s.cov = 0; s.pcs = set(); s.nsim = 0; s.nsplit = collections.Counter(); return r
-        cov, pcs, nsim, nsplit, maxlag, maxlag_at, maxw, maxw_at, maxw_key = other
-        s.cov |= cov; s.pcs |= pcs; s.nsim += nsim; s.nsplit.update(nsplit)
+        cov, pcs, nsim, nsplit, maxlag, maxlag_at, maxw, maxw_at, maxw_key, maxd = other
+        s.cov |= cov; s.pcs |= pcs; s.nsim += nsim; s.nsplit.update(nsplit); s.maxd = max(s.maxd, maxd)
         if maxlag > s.maxlag: s.maxlag, s.maxlag_at = maxlag, maxlag_at
         if maxw > s.maxw: s.maxw, s.maxw_at, s.maxw_key = maxw, maxw_at, maxw_key
 
@@ -629,7 +643,7 @@ def run_case(c, work, sim=None, jobs=1, log=sys.stdout):
     rom, labels, used = assemble(c['load'])
     entries = [(labels[e.split(':')[0]], int(e.split(':')[1]) if ':' in e else 0) for e in c['go'].split(',')]
     ex = Explorer(aig, rom, c['lat'], entries, par=c.get('par', 0), enum=c.get('enum', ()), rec_k=c.get('rec_k', 2),
-                  hist=c.get('hist', 17), far=c.get('far', 0), loose=c.get('loose', False), gap=c.get('gap', 64), log=log)
+                  hist=c.get('hist', 17), far=c.get('far', 0), loose=c.get('loose', False), gap=c.get('gap', 64), anyd=c.get('anyd', ()), log=log)
     r = dict(name=c['name'], lat=c['lat'], words=len(used))
     print(f"{c['name']}: {c.get('what', '')}", file=log, flush=True)
     try:
@@ -652,11 +666,15 @@ def run_case(c, work, sim=None, jobs=1, log=sys.stdout):
     print(f"  the latest pin write runs at lag {ex.maxw} (at {ex.maxw_at:#05x}), so latency {ex.maxw + 1} is the least; "
           f"the largest lag of any instruction is {ex.maxlag} (at {ex.maxlag_at:#05x})" if ex.maxw_at is not None else
           f"  no pin write; the largest lag of any instruction is {ex.maxlag}", file=log)
+    if ex.anyd:
+        r.update(delay_from=ex.far + ex.maxd + 1)
+        print(f"  for every content of register{'s' if len(ex.anyd) > 1 else ''} {', '.join(str(x) for x in sorted(ex.anyd))} that makes each delay taken from it "
+              f"{ex.far + ex.maxd + 1} cycles or longer (the limit for far, {ex.far}, and the largest lag at such a delay, {ex.maxd})", file=log)
     print(f"  instructions executed: {len(ex.pcs)} of {len(used)}" + (f" (never: {', '.join(f'{x:#05x}' for x in never)})" if never else '') +
           (f"; the environment's tightest cases seen: {bin(ex.cov).count('1')} of {c['covers']}" if c.get('covers') else '') +
           (f"; decided on the way: {', '.join(f'{k} {v}' for k, v in sorted(ex.nsplit.items()))}" if ex.nsplit else ''), file=log)
     ok = done and c.get('expect', 'proved') == 'proved' and (not c.get('covers') or bin(ex.cov).count('1') == c['covers']) and \
-        (len(never) <= len(c.get('never', ())))
+        (len(never) <= len(c.get('never', ()))) and c.get('delay_from', r.get('delay_from')) == r.get('delay_from')
     if c.get('worst') and ex.maxw_key:
         states = ex.walk(ex.maxw_key)
         print(f'  the way to the latest pin write:', file=log)
@@ -685,6 +703,7 @@ def main():
     ap.add_argument('--hist', type=int, default=17); ap.add_argument('--loose', action='store_true'); ap.add_argument('--rec-k', type=int, default=2)
     ap.add_argument('--worst', type=int, default=0); ap.add_argument('--limit', type=int); ap.add_argument('--gap', type=int, default=64)
     ap.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 1)
+    ap.add_argument('--anyd', default='', help='registers (0-31) that hold delays of any length beyond far + 31')
     a = ap.parse_args()
     sys.path.insert(0, HERE)
     if a.lemmas:
@@ -692,7 +711,7 @@ def main():
         g = build(a.lemmas, a.work); sys.exit(0 if lemmas.main(g, os.path.join(a.work, 'tern.so'), os.path.join(a.work, 'lemmas_' + a.lemmas), a.cases or None) else 1)
     if a.load:
         c = dict(name='case', load=a.load, go=a.go, env=a.env, lat=a.lat, par=a.par, enum=[int(x) for x in a.enum.split(',') if x], far=a.far,
-                 hist=a.hist, loose=a.loose, rec_k=a.rec_k, worst=a.worst, limit=a.limit, sim=a.sim or 0, gap=a.gap, expect='proved')
+                 hist=a.hist, loose=a.loose, rec_k=a.rec_k, worst=a.worst, limit=a.limit, sim=a.sim or 0, gap=a.gap, anyd=[int(x) for x in a.anyd.split(',') if x], expect='proved')
         ok, r = run_case(c, a.work, jobs=a.jobs); sys.exit(0 if r['verdict'] == 'proved' else 1)
     import cases
     if a.list:
