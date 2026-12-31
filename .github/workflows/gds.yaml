@@ -84,8 +84,8 @@ jobs:
       - name: GL test
         uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
 
-  # Is the netlist of this layout the same machine as the RTL?  A proof, register by register, with planted
-  # faults to see that it would notice (formal/lec.py, docs/VERIFICATION.md).
+  # Is the netlist of this layout the same machine as the RTL?  A proof by induction over the two machines side
+  # by side, with planted faults to see that it would notice (formal/lec.py, docs/VERIFICATION.md).
   lec:
     needs: gds
     runs-on: ubuntu-24.04
@@ -111,8 +111,8 @@ jobs:
       - name: What the proof left
         if: failure()
         run: |
-          grep -h "ERROR" lec_work/*.log | head -5 || true
-          grep -h -B1 "failed\." lec_work/equiv.*.log | grep "Trying" | head -40 || true
+          grep -h "ERROR" lec_work/*.log | head -8 || true
+          tail -30 lec_work/proof_abc.log | cut -c1-200 || true
 
   # The tests once more on the netlist, now with the layout's delays: those of the slow corner, where a late
   # signal is the danger, and those of the fast corner, where an early one is (test/Makefile's SDF=,
