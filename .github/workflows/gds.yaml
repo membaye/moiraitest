@@ -50,6 +50,22 @@ jobs:
           lef=$(find "$HOME/.ciel" "${PDK_ROOT:-/nonexistent}" -name 'RM_IHPSG13_1P_512x32_c2_bm_bist.lef' 2>/dev/null | head -1)
           if [ -n "$lef" ]; then python3 flow/power_grid.py "$lef" power_grid_VPWR.txt power_grid_VGND.txt || true; else echo "POWER GRID: the macro's LEF was not found"; fi
           (echo '### Power grid of the finished layout'; echo '```'; grep "POWER GRID" power_grid.log || tail -5 power_grid.log; echo '```') >> "$GITHUB_STEP_SUMMARY"
+      # How far the supply sags on its way to the cells (flow/irdrop.tcl): the flow's own report is switched off,
+      # for the reason given there.  Changes nothing; a look at the finished layout.
+      - name: Voltage drop
+        if: always()
+        continue-on-error: true
+        run: |
+          odb=$(ls runs/wokwi/final/odb/*.odb 2>/dev/null | head -1); sdc=$(ls runs/wokwi/final/sdc/*.sdc 2>/dev/null | head -1); spef=$(ls runs/wokwi/final/spef/nom/*.spef 2>/dev/null | head -1)
+          img=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -m1 librelane || true)
+          std=$(find "$HOME/.ciel" "${PDK_ROOT:-/nonexistent}" -name 'sg13cmos5l_stdcell_typ_1p20V_25C.lib' 2>/dev/null | head -1)
+          ram=$(find "$HOME/.ciel" "${PDK_ROOT:-/nonexistent}" -name 'RM_IHPSG13_1P_512x32_c2_bm_bist_typ_1p20V_25C.lib' 2>/dev/null | head -1)
+          if [ -z "$odb" ] || [ -z "$sdc" ] || [ -z "$spef" ] || [ -z "$img" ] || [ -z "$std" ] || [ -z "$ram" ]; then echo "VOLTAGE DROP: not computed (database '$odb', constraints '$sdc', parasitics '$spef', image '$img', libraries '$std' '$ram')"; exit 0; fi
+          mkdir -p irdrop_libs && cp "$std" "$ram" irdrop_libs/
+          docker run --rm -v "$PWD":/work -w /work -e ODB="$odb" -e SDC="$sdc" -e SPEF="$spef" -e LIBS="irdrop_libs/$(basename "$std") irdrop_libs/$(basename "$ram")" "$img" \
+            sh -c 'openroad -exit -no_splash flow/irdrop.tcl' > irdrop.log 2>&1 || true
+          grep "VOLTAGE DROP\|Total power\|Supply voltage\|Average IR drop\|Worstcase IR drop\|Percentage drop\|PSM-00[0-9]*\] [A-Z]\|Error\|ERROR" irdrop.log | grep -v "PSM-0038\|PSM-0039\|PSM-0043" | head -60 || tail -20 irdrop.log
+          (echo '### Voltage drop of the finished layout'; echo '```'; grep "VOLTAGE DROP\|Worstcase IR drop\|Percentage drop" irdrop.log || tail -5 irdrop.log; echo '```') >> "$GITHUB_STEP_SUMMARY"
       # Which registers the slowest routed paths run between, and what they are made of (tools/paths.py).
       - name: Timing paths
         if: always()
