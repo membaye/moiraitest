@@ -38,6 +38,7 @@ jobs:
       - name: Board files under MicroPython
         run: |
           python3 tools/mkimage.py --check
+          python3 test/parts.py              # every test is in one of the parts the runs with delays are split into
           micropython test/replay_bringup.py
           micropython test/replay_bringup.py --board
 

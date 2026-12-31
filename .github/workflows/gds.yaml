@@ -153,7 +153,8 @@ jobs:
           pip install -q -r test/requirements.txt
       - name: Part ${{ matrix.part }} with the delays of ${{ matrix.corner }}
         env:
-          MOIRAI_CLK_HIGH: 13400
+          MOIRAI_CLK_HIGH: 13400    # the falling edge, where the tests drive and read the pins, 13.4 ns after the rising one (test/host.py)
+          SIGROK: required          # the decoders written by others have to be there, not skipped
         run: |
           python3 test/parts.py ${{ matrix.part }} | tee -a "$GITHUB_ENV" > part.env; cat part.env; export $(cat part.env)
           cd test
@@ -163,7 +164,7 @@ jobs:
           grep "folded\|\*\* \|sigrok agreed\|assert\|Error" sdf.log | cut -c1-240 | tail -60
           grep "SDF: an output" sdf.log | tail -1
           (echo '```'; grep "\*\* TESTS=" sdf.log; echo '```') >> "$GITHUB_STEP_SUMMARY"
-          grep -q "FAIL=0 " sdf.log && ! grep -q "PASS=0 " sdf.log
+          grep -q "FAIL=0 " sdf.log && ! grep -q "PASS=0 " sdf.log && ! grep -q "SDF ERROR" sdf.log && python3 -m cocotb_tools.check_results results.xml
 
   viewer:
     needs: gds
